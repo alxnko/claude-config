@@ -43,6 +43,11 @@ def filter_hooks(hooks: dict) -> dict:
     return out
 
 
+def portable_text(s: dict, home: str) -> str:
+    text = json.dumps(s, indent=2)
+    return text.replace(home, "$HOME") if len(home) > 1 else text
+
+
 def main() -> None:
     s = json.loads((LIVE / "settings.json").read_text())
     env = {k: v for k, v in s.get("env", {}).items() if not DROP_ENV.match(k)}
@@ -60,7 +65,7 @@ def main() -> None:
     else:
         s.pop("autoMode", None)
 
-    text = json.dumps(s, indent=2).replace(HOME, "$HOME")
+    text = portable_text(s, HOME)
     tracked_path.write_text(text + "\n")
 
     lines = []
@@ -68,7 +73,7 @@ def main() -> None:
     if skills.is_dir():
         for p in sorted(skills.iterdir()):
             if p.is_symlink():
-                lines.append(f"{p.name} -> {os.readlink(p).replace(HOME, '$HOME')}")
+                lines.append(f"{p.name} -> {os.readlink(p).replace(HOME, '$HOME') if len(HOME) > 1 else os.readlink(p)}")
     (REPO / "skills-manifest.txt").write_text(
         "# Third-party skills installed as symlinks on the source machine (not committed).\n"
         "# Reinstall them from their own sources on a new device.\n" + "\n".join(lines) + "\n")

@@ -45,6 +45,14 @@ class ExportTests(Sandbox):
         self.write_live({"hooks": {"Stop": [hook(f"{self.home}/bin/x")]}})
         self.assertEqual(self.export()["hooks"]["Stop"][0]["hooks"][0]["command"], "$HOME/bin/x")
 
+    def test_home_root_does_not_mangle(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("exp", self.repo / "scripts" / "export-settings.py")
+        m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        d = {"a": "/usr/bin/x"}
+        self.assertEqual(m.portable_text(d, "/"), json.dumps(d, indent=2))
+        self.assertEqual(m.portable_text({"a": "/h/u/x"}, "/h/u"), json.dumps({"a": "$HOME/x"}, indent=2))
+
 
 if __name__ == "__main__":
     unittest.main()
