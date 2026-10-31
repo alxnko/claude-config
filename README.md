@@ -67,6 +67,14 @@ and re-run it to enable them.
 never exported. Add them to `~/.claude/settings.json` by hand on each device; the
 installer preserves them on every later run.
 
+## What install and export do
+
+- `scripts/install-settings.py` is an **additive merge** into `$HOME/.claude/settings.json`. It never removes or rewrites a local hook, deny rule or `autoMode` entry: hooks are unioned by (event, matcher, command), and `permissions.allow/deny/ask` and `autoMode.soft_deny/environment` only grow (local entries first). `env` and other top-level scalars take the portable value. Portable hooks whose program is missing are skipped (a skipped `PreToolUse` hook is reported loudly). A second run changes nothing and makes no backup.
+- `scripts/export-settings.py` reads the live settings read-only and writes `settings.portable.json` and `skills-manifest.txt` into the repo the script lives in. `autoMode` is **hand-curated** in `settings.portable.json` (generic rules only, no org, host, repo or path names) and is never taken from the live file. Hooks listed in `EXCLUDED_HOOKS` (in the script, each with a reason) are left out of the export.
+- Tests: `python3 -m unittest discover -s scripts/tests -v` (temporary HOME, never the live settings).
+
+Text removed from `settings.portable.json` stays in git history; this repo is public, so treat anything once committed as published.
+
 ## Keeping devices in sync
 
 ```bash
