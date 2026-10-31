@@ -2,6 +2,9 @@ import json, os, sys, unittest
 sys.path.insert(0, os.path.dirname(__file__))
 from _helpers import Sandbox, hook
 
+OLD = ("'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter "
+       "'$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'")
+
 
 class InstallTests(Sandbox):
     def install(self):
@@ -116,7 +119,7 @@ class InstallTests(Sandbox):
         self.assertEqual(self.result()["hooks"]["Stop"], [hook("$HOME/bin/x")])
 
     def test_retired_hook_removed_others_kept(self):
-        cav = "'/h/.caveman/bin/caveman-proxy' native-hook claude"
+        cav = OLD
         keep = self.make_prog("keep")
         self.write_portable({})
         self.write_live({"hooks": {"PostCompact": [hook(cav), hook(keep)], "Stop": [hook(keep)],
@@ -129,7 +132,7 @@ class InstallTests(Sandbox):
         self.assertEqual(h["PreCompact"], [hook(cav)])
 
     def test_retired_only_group_and_event_dropped(self):
-        cav = "'/h/.caveman/bin/caveman-proxy' native-hook claude"
+        cav = OLD
         self.write_portable({})
         self.write_live({"hooks": {"PostCompact": [hook(cav)]}})
         self.install()
@@ -141,6 +144,61 @@ class InstallTests(Sandbox):
         self.write_live({})
         self.install()
         self.assertEqual(self.result()["hooks"]["PreToolUse"], [hook(p, "Bash"), hook(p, "Edit")])
+
+    def test_non_matching_caveman_postcompact_survives(self):
+        other = "/opt/caveman-proxy-v2 post-compact --fixed"
+        self.write_portable({})
+        self.write_live({"hooks": {"PostCompact": [hook(other), hook(OLD)]}})
+        self.install()
+        self.assertEqual(self.result()["hooks"]["PostCompact"], [hook(other)])
+
+    def test_local_timeout_copy_kept_once(self):
+        p = self.make_prog()
+        lh = {"hooks": [{"type": "command", "command": p, "timeout": 5}]}
+        self.write_portable({"hooks": {"Stop": [hook(p)]}})
+        self.write_live({"hooks": {"Stop": [lh]}})
+        r = self.install()
+        self.assertEqual(self.result()["hooks"]["Stop"], [lh])
+        self.assertIn("already up to date", r.stdout)
+
+    def test_matcher_none_vs_empty_one_entry(self):
+        p = self.make_prog()
+        self.write_portable({"hooks": {"Stop": [hook(p)]}})
+        self.write_live({"hooks": {"Stop": [{"matcher": "", "hooks": [{"type": "command", "command": p}]}]}})
+        self.install()
+        self.assertEqual(len(self.result()["hooks"]["Stop"]), 1)
+
+    def test_mode_preserved_and_backup_mode(self):
+        self.write_portable({"theme": "dark"})
+        self.write_live({"env": {"T": "x"}})
+        self.live.chmod(0o600)
+        self.install()
+        self.assertEqual(self.live.stat().st_mode & 0o777, 0o600)
+        b = self.live.parent / self.backups()[0]
+        self.assertEqual(b.stat().st_mode & 0o777, 0o600)
+
+    def test_new_file_is_0600(self):
+        self.write_portable({"theme": "dark"})
+        self.install()
+        self.assertEqual(self.live.stat().st_mode & 0o777, 0o600)
+
+    def test_symlinked_settings_stays_symlink(self):
+        self.write_portable({"theme": "dark"})
+        real = self.tmp / "real-settings.json"
+        real.write_text('{"env": {"T": "x"}}\n'); real.chmod(0o600)
+        self.live.symlink_to(real)
+        self.install()
+        self.assertTrue(self.live.is_symlink())
+        self.assertEqual(json.loads(real.read_text())["theme"], "dark")
+        self.assertEqual(real.stat().st_mode & 0o777, 0o600)
+
+    def test_tables_agree(self):
+        import importlib.util
+        def load(n):
+            sp = importlib.util.spec_from_file_location(n, self.repo / "scripts" / (n + ".py"))
+            m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); return m
+        i, e = load("install-settings"), load("export-settings")
+        self.assertEqual([(a, b) for a, b, _ in i.RETIRED_HOOKS], [(a, b) for a, b, _ in e.EXCLUDED_HOOKS])
 
 
 if __name__ == "__main__":

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Additively merge this repo's settings.portable.json into $HOME/.claude/settings.json.
 
-Never weakens local security: nothing local is removed or rewritten.
+Never weakens local security: nothing local is removed or rewritten, with ONE
+exception: hooks listed (exact command) in RETIRED_HOOKS are removed.
 - hooks: per event, local groups kept; portable hooks added when their identity
-  (event, matcher, command) is not already present. Portable hooks whose program
+  (event, matcher, type, command/prompt/url) is not already present; on an identity
+  match the LOCAL entry is kept unchanged (so local timeouts/options win). Portable hooks whose program
   is missing here are skipped with a warning.
 - autoMode.soft_deny / autoMode.environment, permissions.allow/deny/ask: lists
   only grow (local entries first). Other autoMode/permissions keys: local wins.
@@ -16,7 +18,7 @@ Never weakens local security: nothing local is removed or rewritten.
   settings with a printed notice (empty groups/events are dropped).
 Idempotent: if nothing changes, nothing is written and no backup is made.
 Writes only $HOME/.claude/settings.json and one backup next to it."""
-import json, os, shlex, shutil, sys, time
+import json, os, shlex, shutil, stat, sys, time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -24,13 +26,20 @@ HOME = os.environ.get("HOME") or str(Path.home())
 TARGET = Path(HOME) / ".claude" / "settings.json"
 
 
-# (event, command substring, reason) -- matching LOCAL hooks are removed on install.
+OLD_CAVEMAN = ("'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter "
+               "'$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'")
+# (event, EXACT old command as in the old portable file (with $HOME), reason).
+# Matching LOCAL command hooks are removed on install (compared after $HOME expansion).
 # When you change or remove a portable hook, add its OLD form here.
 RETIRED_HOOKS = [
-    ("PostCompact", "caveman-proxy",
+    ("PostCompact", OLD_CAVEMAN,
      "emits hookSpecificOutput.hookEventName 'PostCompact', which Claude Code 2.1.316 "
      "rejects ('Hook JSON output validation failed') on every compaction"),
 ]
+
+
+def expand(cmd: str) -> str:
+    return cmd.replace("$HOME", HOME)
 
 
 def retire_hooks(hooks: dict, removed: list) -> dict:
@@ -40,8 +49,10 @@ def retire_hooks(hooks: dict, removed: list) -> dict:
         for g in groups:
             hs = []
             for h in g.get("hooks", []):
-                cmd = h.get("command", "")
-                hit = [r for e, sub, r in RETIRED_HOOKS if e == event and sub in cmd]
+                cmd = h.get("command")
+                hit = [r for e, c, r in RETIRED_HOOKS
+                       if e == event and h.get("type", "command") == "command"
+                       and isinstance(cmd, str) and expand(cmd) == expand(c)]
                 if hit:
                     removed.append((event, cmd, hit[0]))
                 else:
@@ -56,10 +67,13 @@ def retire_hooks(hooks: dict, removed: list) -> dict:
 
 
 def hook_id(event: str, matcher, h: dict) -> tuple:
-    h = dict(h)
-    if isinstance(h.get("command"), str):
-        h["command"] = h["command"].replace("$HOME", HOME)
-    return (event, matcher, json.dumps(h, sort_keys=True))
+    t = h.get("type", "command")
+    key = {"command": "command", "prompt": "prompt", "http": "url"}.get(t)
+    if key and isinstance(h.get(key), str):
+        payload = expand(h[key]) if key == "command" else h[key]
+    else:
+        payload = json.dumps({k: v for k, v in h.items() if k != "timeout"}, sort_keys=True)
+    return (event, matcher or "", t, payload)
 
 
 def deep_merge(local: dict, portable: dict) -> dict:
@@ -137,6 +151,22 @@ def merge(local: dict, portable: dict, skipped: list) -> dict:
     return merged
 
 
+def write_atomic(real: str, text: str, mode: int) -> None:
+    tmp = os.path.join(os.path.dirname(real), f".settings.json.tmp-{os.getpid()}")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.chmod(tmp, mode)
+        os.replace(tmp, real)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def main() -> None:
     portable = json.loads((REPO / "settings.portable.json").read_text().replace("$HOME", HOME))
     local = json.loads(TARGET.read_text()) if TARGET.exists() else {}
@@ -159,11 +189,12 @@ def main() -> None:
         print("already up to date")
         return
     TARGET.parent.mkdir(parents=True, exist_ok=True)
-    if TARGET.exists():
-        shutil.copy2(TARGET, TARGET.with_name(f"settings.json.bak-{time.time_ns()}"))
-    tmp = TARGET.with_name(f".settings.json.tmp-{os.getpid()}")
-    tmp.write_text(json.dumps(merged, indent=2) + "\n")
-    os.replace(tmp, TARGET)
+    real = os.path.realpath(TARGET)
+    mode = 0o600
+    if os.path.exists(real):
+        mode = stat.S_IMODE(os.stat(real).st_mode)
+        shutil.copy2(real, TARGET.with_name(f"settings.json.bak-{time.time_ns()}"))
+    write_atomic(real, json.dumps(merged, indent=2) + "\n", mode)
     print("merged settings.portable.json into settings.json")
 
 

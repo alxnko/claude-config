@@ -2,7 +2,8 @@ import hashlib, json, os, sys, unittest
 sys.path.insert(0, os.path.dirname(__file__))
 from _helpers import Sandbox, hook
 
-CAV = "'/x/.caveman/bin/caveman-proxy' native-hook claude"
+CAV = ("'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter "
+       "'$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'")
 
 
 class ExportTests(Sandbox):
@@ -52,6 +53,12 @@ class ExportTests(Sandbox):
         d = {"a": "/usr/bin/x"}
         self.assertEqual(m.portable_text(d, "/"), json.dumps(d, indent=2))
         self.assertEqual(m.portable_text({"a": "/h/u/x"}, "/h/u"), json.dumps({"a": "$HOME/x"}, indent=2))
+
+    def test_similar_hook_not_dropped(self):
+        self.write_portable({})
+        self.write_live({"hooks": {"PostCompact": [hook(CAV), hook("/opt/caveman-proxy-v2 post-compact")]}})
+        h = self.export()["hooks"]["PostCompact"]
+        self.assertEqual(h, [hook("/opt/caveman-proxy-v2 post-compact")])
 
 
 if __name__ == "__main__":

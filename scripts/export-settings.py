@@ -18,16 +18,23 @@ LIVE = Path(HOME) / ".claude"
 DROP_ENV = re.compile(r"^(OTEL_|ANTHROPIC_BASE_URL$|ANTHROPIC_API_KEY$|ANTHROPIC_AUTH_TOKEN$|_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL$|CLAUDE_CODE_ENABLE_TELEMETRY$|CLAUDE_CODE_ENHANCED_TELEMETRY_BETA$)")
 SECRETISH = re.compile(r"(?i)(bearer\s+[a-z0-9._-]{12,}|token|secret|password|api[_-]?key)")
 
-# (event, command substring, reason) -- matching hooks are never exported.
+OLD_CAVEMAN = ("'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter "
+               "'$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'")
+# (event, EXACT command (with $HOME), reason) -- matching hooks are never exported.
+# Must list the same (event, command) pairs as RETIRED_HOOKS in install-settings.py (tested).
 EXCLUDED_HOOKS = [
-    ("PostCompact", "caveman-proxy",
+    ("PostCompact", OLD_CAVEMAN,
      "emits hookSpecificOutput.hookEventName 'PostCompact', which Claude Code 2.1.316 "
      "rejects ('Hook JSON output validation failed') on every compaction"),
 ]
 
 
-def excluded(event: str, command: str) -> bool:
-    return any(event == e and sub in command for e, sub, _ in EXCLUDED_HOOKS)
+def excluded(event: str, h: dict) -> bool:
+    cmd = h.get("command")
+    if h.get("type", "command") != "command" or not isinstance(cmd, str):
+        return False
+    ex = lambda c: c.replace("$HOME", HOME)
+    return any(event == e and ex(cmd) == ex(c) for e, c, _ in EXCLUDED_HOOKS)
 
 
 def filter_hooks(hooks: dict) -> dict:
@@ -35,7 +42,7 @@ def filter_hooks(hooks: dict) -> dict:
     for event, groups in hooks.items():
         kept = []
         for g in groups:
-            hs = [h for h in g.get("hooks", []) if not excluded(event, h.get("command", ""))]
+            hs = [h for h in g.get("hooks", []) if not excluded(event, h)]
             if hs:
                 kept.append({**g, "hooks": hs})
         if kept:
