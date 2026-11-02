@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Additively merge this repo's settings.portable.json into $HOME/.claude/settings.json.
 
-Never weakens local security: nothing local is removed or rewritten, with ONE
+Never weakens local security CONTROLS: nothing local is removed or rewritten, with ONE
 exception: hooks listed (exact command) in RETIRED_HOOKS are removed.
 - hooks: per event, local groups kept; portable hooks added when their identity
   (event, matcher, type, command/prompt/url) is not already present; on an identity
@@ -13,7 +13,8 @@ exception: hooks listed (exact command) in RETIRED_HOOKS are removed.
   other portable permissions key (defaultMode, additionalDirectories, ...) are
   never applied; they are listed as "not applied" so you can add them locally.
 - other top-level keys: ONLY the keys listed in PREFERENCE_KEYS (portable value
-  wins: model, theme, effortLevel...) and DICT_KEYS (enabledPlugins,
+  wins: model, theme, effortLevel...), RESTRICT_FLAGS (enforceAvailableModels:
+  portable may only turn it on) and DICT_KEYS (enabledPlugins,
   extraKnownMarketplaces, modelSettings: merged key by key, recursively, LOCAL
   wins) are applied. Every other portable key (safety switches, MCP server
   lists, apiKeyHelper, statusLine, sandbox...) is never applied, only listed.
@@ -24,6 +25,9 @@ exception: hooks listed (exact command) in RETIRED_HOOKS are removed.
 - a malformed portable file (wrong types) aborts the install with nothing written.
 - RETIRED_HOOKS is the ONLY removal path: matching hooks are removed from local
   settings with a printed notice (empty groups/events are dropped).
+Residual by design: portable hooks, enabledPlugins and extraKnownMarketplaces run
+code on every machine that installs, so whoever can merge to this repo's main can
+run code there. Review hook/plugin changes like code.
 Idempotent: if nothing changes, nothing is written and no backup is made.
 Writes only $HOME/.claude/settings.json and one backup next to it."""
 import json, os, shlex, shutil, stat, sys, time
@@ -135,10 +139,13 @@ def merge_hooks(local: dict, portable: dict, skipped: list) -> dict:
 # (safety switches such as disableAllHooks / skipDangerousModePermissionPrompt /
 # enableAllProjectMcpServers, MCP allow/deny lists, apiKeyHelper and other command
 # keys, statusLine, sandbox...) is never applied, only listed by name as "not applied".
-PREFERENCE_KEYS = ("cleanupPeriodDays", "model", "availableModels", "enforceAvailableModels",
+PREFERENCE_KEYS = ("cleanupPeriodDays", "model", "availableModels",
                    "effortLevel", "theme", "switchModelsOnFlag")      # portable value wins
+# Restrict-only booleans: portable may turn them ON, never off.
+RESTRICT_FLAGS = ("enforceAvailableModels",)
 DICT_KEYS = ("enabledPlugins", "extraKnownMarketplaces", "modelSettings")  # merged, local wins
 SPECIAL_KEYS = ("hooks", "autoMode", "permissions", "env")
+APPLIED_KEYS = PREFERENCE_KEYS + RESTRICT_FLAGS + DICT_KEYS + SPECIAL_KEYS
 # env keys portable may ADD (a local value always wins). Others (NODE_OPTIONS, proxies,
 # ANTHROPIC_BASE_URL...) could redirect traffic or run code, so they are never added.
 ENV_KEYS = ("ENABLE_TOOL_SEARCH", "CLAUDE_CODE_SUBAGENT_MODEL")
@@ -151,19 +158,30 @@ def check_shapes(portable: dict) -> None:
             sys.exit(f"settings.portable.json: {k} must be an object; nothing written")
     for parent, k in (("permissions", "deny"), ("permissions", "ask"),
                       ("autoMode", "soft_deny"), ("autoMode", "environment")):
-        if k in portable.get(parent, {}) and not isinstance(portable[parent][k], list):
-            sys.exit(f"settings.portable.json: {parent}.{k} must be a list; nothing written")
+        v = portable.get(parent, {}).get(k, [])
+        if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+            sys.exit(f"settings.portable.json: {parent}.{k} must be a list of strings; nothing written")
+    for event, groups in portable.get("hooks", {}).items():
+        if not isinstance(groups, list) or not all(
+                isinstance(g, dict) and isinstance(g.get("hooks", []), list)
+                and all(isinstance(h, dict) for h in g.get("hooks", [])) for g in groups):
+            sys.exit(f"settings.portable.json: hooks.{event} is malformed; nothing written")
 
 
 def merge(local: dict, portable: dict, skipped: list, notes: list) -> dict:
     check_shapes(portable)
     merged = dict(local)
-    ignored = sorted(k for k in portable if k not in PREFERENCE_KEYS + DICT_KEYS + SPECIAL_KEYS)
+    ignored = sorted(k for k in portable if k not in APPLIED_KEYS)
     if ignored:
         notes.append("top-level keys not applied (not portable): " + ", ".join(ignored))
     for k in PREFERENCE_KEYS:
         if k in portable:
             merged[k] = portable[k]
+    for k in RESTRICT_FLAGS:
+        if portable.get(k) is True:
+            merged[k] = True
+        elif k in portable and local.get(k) is not False and portable[k] != local.get(k):
+            notes.append(f"{k} not applied (portable may only turn it on)")
     for k in DICT_KEYS:
         if k in portable:
             lv = local.get(k)

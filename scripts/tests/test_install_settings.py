@@ -131,9 +131,21 @@ class InstallTests(Sandbox):
         self.assertEqual(self.result()["autoMode"], {"soft_deny": ["L", "P"]})
         self.assertIn("autoMode keys not applied (portable may only restrict): allow", out)
 
+    def test_enforce_available_models_restrict_only(self):
+        self.write_portable({"enforceAvailableModels": False})
+        self.write_live({"enforceAvailableModels": True})
+        out = self.install().stdout
+        self.assertIs(self.result()["enforceAvailableModels"], True)
+        self.assertIn("enforceAvailableModels not applied", out)
+        self.write_portable({"enforceAvailableModels": True})
+        self.write_live({"theme": "x"})
+        self.install()
+        self.assertIs(self.result()["enforceAvailableModels"], True)
+
     def test_malformed_portable_fails_closed(self):
         for bad in ({"permissions": ["x"]}, {"permissions": {"deny": "Bash"}}, {"env": []},
-                    {"autoMode": {"soft_deny": "x"}}):
+                    {"autoMode": {"soft_deny": "x"}}, {"permissions": {"deny": [{"x": 1}]}},
+                    {"hooks": {"Stop": "x"}}, {"hooks": {"Stop": [{"hooks": ["x"]}]}}):
             self.write_portable(bad)
             self.write_live({"theme": "light"})
             before = self.live.read_bytes()
@@ -272,7 +284,7 @@ class InstallTests(Sandbox):
         i = importlib.util.module_from_spec(sp); sp.loader.exec_module(i)
         with open(os.path.join(root, "settings.portable.json")) as f:
             portable = json.load(f)
-        self.assertEqual(set(portable) - set(i.PREFERENCE_KEYS + i.DICT_KEYS + i.SPECIAL_KEYS), set(),
+        self.assertEqual(set(portable) - set(i.APPLIED_KEYS), set(),
                          "export added a key install never applies: extend the allowlist or drop it")
         self.assertEqual(set(portable.get("env", {})) - set(i.ENV_KEYS), set())
 
