@@ -7,13 +7,17 @@ exception: hooks listed (exact command) in RETIRED_HOOKS are removed.
   (event, matcher, type, command/prompt/url) is not already present; on an identity
   match the LOCAL entry is kept unchanged (so local timeouts/options win). Portable hooks whose program
   is missing here are skipped with a warning.
-- autoMode.soft_deny / autoMode.environment, permissions.allow/deny/ask: lists
-  only grow (local entries first). Other autoMode/permissions keys: local wins.
+- autoMode.soft_deny / autoMode.environment, permissions.deny/ask: lists only
+  grow (local entries first). Other autoMode keys: local wins.
+- permissions: portable can only RESTRICT. Portable permissions.allow and every
+  other portable permissions key (defaultMode, additionalDirectories, ...) are
+  never applied; they are listed as "not applied" so you can add them locally.
 - other top-level keys: when local and portable are both dicts (enabledPlugins,
   extraKnownMarketplaces, modelSettings, sandbox, statusLine...), merged key by
   key, recursively, LOCAL wins on conflicts and portable only adds missing keys.
   Scalars and lists: portable wins.
-- env: portable wins per key.
+- env: merged per key, LOCAL wins; portable only adds missing keys (differing
+  keys are listed by name, values never printed).
 - RETIRED_HOOKS is the ONLY removal path: matching hooks are removed from local
   settings with a printed notice (empty groups/events are dropped).
 Idempotent: if nothing changes, nothing is written and no backup is made.
@@ -123,13 +127,17 @@ def merge_hooks(local: dict, portable: dict, skipped: list) -> dict:
     return out
 
 
-def merge(local: dict, portable: dict, skipped: list) -> dict:
+def merge(local: dict, portable: dict, skipped: list, notes: list) -> dict:
     merged = {**local, **portable}
     special = {"hooks", "autoMode", "permissions", "env"}
     for k in portable:
         if k not in special and isinstance(local.get(k), dict) and isinstance(portable[k], dict):
             merged[k] = deep_merge(local[k], portable[k])
-    merged["env"] = {**local.get("env", {}), **portable.get("env", {})}
+    le, pe = local.get("env", {}), portable.get("env", {})
+    merged["env"] = {**pe, **le}
+    for k in sorted(pe):
+        if k in le and le[k] != pe[k]:
+            notes.append(f"env {k}: local value kept (portable differs)")
     if not merged["env"]:
         merged.pop("env")
     if "hooks" in local or "hooks" in portable:
@@ -143,11 +151,22 @@ def merge(local: dict, portable: dict, skipped: list) -> dict:
         merged["autoMode"] = am
     if "permissions" in local or "permissions" in portable:
         lp, pp = local.get("permissions", {}), portable.get("permissions", {})
-        perms = {**pp, **lp}
-        for k in ("allow", "deny", "ask"):
+        perms = dict(lp)
+        for k in ("deny", "ask"):
             if k in lp or k in pp:
                 perms[k] = union(lp.get(k, []), pp.get(k, []))
-        merged["permissions"] = perms
+        for k, v in pp.items():
+            if k in ("deny", "ask"):
+                continue
+            extra = [x for x in v if x not in lp.get(k, [])] if isinstance(v, list) else (
+                [] if lp.get(k) == v else [v])
+            if extra:
+                notes.append(f"permissions.{k} not applied (portable may only restrict): "
+                             + ", ".join(json.dumps(x) for x in extra)[:300])
+        if perms:
+            merged["permissions"] = perms
+        else:
+            merged.pop("permissions", None)
     return merged
 
 
@@ -174,11 +193,14 @@ def main() -> None:
     local = json.loads(TARGET.read_text()) if TARGET.exists() else {}
     skipped: list = []
     removed: list = []
+    notes: list = []
     if "hooks" in local:
         local_h = retire_hooks(local["hooks"], removed)
         local = {**local, "hooks": local_h}
     orig = json.loads(TARGET.read_text()) if TARGET.exists() else {}
-    merged = merge(local, portable, skipped)
+    merged = merge(local, portable, skipped, notes)
+    for n in notes:
+        print(f"  {n}")
     for event, cmd, why in removed:
         print(f"  removed retired hook {event}: {cmd[:80]} ({why})")
     for event, cmd in skipped:

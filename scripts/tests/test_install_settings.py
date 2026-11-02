@@ -63,7 +63,7 @@ class InstallTests(Sandbox):
         r = self.result()
         self.assertEqual(r["permissions"]["deny"], ["L1", "L2", "P"])
         self.assertEqual(r["permissions"]["ask"], ["LA"])
-        self.assertEqual(r["permissions"]["allow"], ["PA"])
+        self.assertNotIn("allow", r["permissions"])
         self.assertEqual(r["autoMode"]["soft_deny"], ["L", "$defaults", "P"])
         self.assertEqual(r["autoMode"]["environment"], ["LE", "PE"])
         self.assertEqual(r["autoMode"]["other"], 1)
@@ -74,13 +74,33 @@ class InstallTests(Sandbox):
         self.install()
         self.assertEqual(self.result()["autoMode"]["environment"], ["secret local context"])
 
-    def test_env_portable_wins_local_kept_scalars_portable_win(self):
+    def test_env_local_wins_local_kept_scalars_portable_win(self):
         self.write_portable({"env": {"A": "p"}, "theme": "dark"})
         self.write_live({"env": {"A": "l", "TOKEN_X": "t"}, "theme": "light", "mine": 1})
         self.install()
         r = self.result()
-        self.assertEqual(r["env"], {"A": "p", "TOKEN_X": "t"})
+        self.assertEqual(r["env"], {"A": "l", "TOKEN_X": "t"})
         self.assertEqual((r["theme"], r["mine"]), ("dark", 1))
+
+    def test_portable_cannot_expand_permissions(self):
+        self.write_portable({"permissions": {"allow": ["Bash(*)"], "defaultMode": "bypassPermissions",
+                                             "additionalDirectories": ["/"], "deny": ["D"]},
+                             "env": {"NEW": "n", "A": "p"}})
+        self.write_live({"permissions": {"allow": ["Read"], "defaultMode": "default"}, "env": {"A": "l"}})
+        out = self.install().stdout
+        r = self.result()
+        self.assertEqual(r["permissions"], {"allow": ["Read"], "defaultMode": "default", "deny": ["D"]})
+        self.assertEqual(r["env"], {"NEW": "n", "A": "l"})
+        self.assertIn('permissions.allow not applied', out)
+        self.assertIn('permissions.defaultMode not applied', out)
+        self.assertIn('permissions.additionalDirectories not applied', out)
+        self.assertIn('env A: local value kept', out)
+        self.assertNotIn('"p"', out)
+
+    def test_fresh_machine_gets_no_portable_allow(self):
+        self.write_portable({"permissions": {"allow": ["Bash(*)"]}})
+        self.install()
+        self.assertNotIn("permissions", self.result())
 
     def test_dict_keys_merge_local_wins(self):
         self.write_portable({"enabledPlugins": {"a@m": True, "new@m": True},
