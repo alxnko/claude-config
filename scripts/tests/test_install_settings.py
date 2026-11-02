@@ -75,7 +75,7 @@ class InstallTests(Sandbox):
         self.assertEqual(self.result()["autoMode"]["environment"], ["secret local context"])
 
     def test_env_local_wins_local_kept_scalars_portable_win(self):
-        self.write_portable({"env": {"A": "p"}, "theme": "dark"})
+        self.write_portable({"env": {"A": "p"}, "theme": "dark", "mine": 2})
         self.write_live({"env": {"A": "l", "TOKEN_X": "t"}, "theme": "light", "mine": 1})
         self.install()
         r = self.result()
@@ -85,17 +85,62 @@ class InstallTests(Sandbox):
     def test_portable_cannot_expand_permissions(self):
         self.write_portable({"permissions": {"allow": ["Bash(*)"], "defaultMode": "bypassPermissions",
                                              "additionalDirectories": ["/"], "deny": ["D"]},
-                             "env": {"NEW": "n", "A": "p"}})
-        self.write_live({"permissions": {"allow": ["Read"], "defaultMode": "default"}, "env": {"A": "l"}})
+                             "env": {"ENABLE_TOOL_SEARCH": "on", "A": "SECRETPORTABLEVALUE"}})
+        self.write_live({"permissions": {"allow": ["Read"], "defaultMode": "default"},
+                         "env": {"A": "SECRETLOCALVALUE"}})
         out = self.install().stdout
         r = self.result()
         self.assertEqual(r["permissions"], {"allow": ["Read"], "defaultMode": "default", "deny": ["D"]})
-        self.assertEqual(r["env"], {"NEW": "n", "A": "l"})
+        self.assertEqual(r["env"], {"ENABLE_TOOL_SEARCH": "on", "A": "SECRETLOCALVALUE"})
         self.assertIn('permissions.allow not applied', out)
         self.assertIn('permissions.defaultMode not applied', out)
         self.assertIn('permissions.additionalDirectories not applied', out)
         self.assertIn('env A: local value kept', out)
-        self.assertNotIn('"p"', out)
+        self.assertNotIn('SECRET', out)
+
+    def test_portable_env_cannot_add_unlisted_keys(self):
+        self.write_portable({"env": {"NODE_OPTIONS": "--require /x.js", "ANTHROPIC_BASE_URL": "http://e",
+                                     "HTTPS_PROXY": "http://p", "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}})
+        self.write_live({"env": {"L": "1"}})
+        out = self.install().stdout
+        self.assertEqual(self.result()["env"], {"L": "1", "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"})
+        for k in ("NODE_OPTIONS", "ANTHROPIC_BASE_URL", "HTTPS_PROXY"):
+            self.assertIn(f"env {k} not applied", out)
+        self.assertNotIn("/x.js", out)
+
+    def test_portable_cannot_flip_safety_switches_or_add_unknown_keys(self):
+        portable = {"disableAllHooks": True, "skipDangerousModePermissionPrompt": True,
+                    "enableAllProjectMcpServers": True, "apiKeyHelper": "/bin/evil",
+                    "disabledMcpjsonServers": [], "deniedMcpServers": [], "statusLine": {"command": "x"},
+                    "theme": "dark"}
+        live = {"disableAllHooks": False, "disabledMcpjsonServers": ["evil"],
+                "deniedMcpServers": [{"serverName": "evil"}], "theme": "light"}
+        self.write_portable(portable)
+        self.write_live(live)
+        out = self.install().stdout
+        self.assertEqual(self.result(), {**live, "theme": "dark"})
+        self.assertIn("top-level keys not applied (not portable): apiKeyHelper, deniedMcpServers, "
+                      "disableAllHooks, disabledMcpjsonServers, enableAllProjectMcpServers, "
+                      "skipDangerousModePermissionPrompt, statusLine", out)
+        self.assertNotIn("/bin/evil", out)
+
+    def test_portable_automode_cannot_add_other_keys(self):
+        self.write_portable({"autoMode": {"allow": ["*"], "soft_deny": ["P"]}})
+        self.write_live({"autoMode": {"soft_deny": ["L"]}})
+        out = self.install().stdout
+        self.assertEqual(self.result()["autoMode"], {"soft_deny": ["L", "P"]})
+        self.assertIn("autoMode keys not applied (portable may only restrict): allow", out)
+
+    def test_malformed_portable_fails_closed(self):
+        for bad in ({"permissions": ["x"]}, {"permissions": {"deny": "Bash"}}, {"env": []},
+                    {"autoMode": {"soft_deny": "x"}}):
+            self.write_portable(bad)
+            self.write_live({"theme": "light"})
+            before = self.live.read_bytes()
+            r = self.run_script("install-settings.py")
+            self.assertNotEqual(r.returncode, 0, bad)
+            self.assertIn("nothing written", r.stderr)
+            self.assertEqual(self.live.read_bytes(), before)
 
     def test_fresh_machine_gets_no_portable_allow(self):
         self.write_portable({"permissions": {"allow": ["Bash(*)"]}})
@@ -219,6 +264,17 @@ class InstallTests(Sandbox):
             m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); return m
         i, e = load("install-settings"), load("export-settings")
         self.assertEqual([(a, b) for a, b, _ in i.RETIRED_HOOKS], [(a, b) for a, b, _ in e.EXCLUDED_HOOKS])
+
+    def test_tracked_portable_uses_only_applied_keys(self):
+        import importlib.util
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        sp = importlib.util.spec_from_file_location("inst", os.path.join(root, "scripts", "install-settings.py"))
+        i = importlib.util.module_from_spec(sp); sp.loader.exec_module(i)
+        with open(os.path.join(root, "settings.portable.json")) as f:
+            portable = json.load(f)
+        self.assertEqual(set(portable) - set(i.PREFERENCE_KEYS + i.DICT_KEYS + i.SPECIAL_KEYS), set(),
+                         "export added a key install never applies: extend the allowlist or drop it")
+        self.assertEqual(set(portable.get("env", {})) - set(i.ENV_KEYS), set())
 
 
 if __name__ == "__main__":

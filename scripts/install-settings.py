@@ -12,12 +12,16 @@ exception: hooks listed (exact command) in RETIRED_HOOKS are removed.
 - permissions: portable can only RESTRICT. Portable permissions.allow and every
   other portable permissions key (defaultMode, additionalDirectories, ...) are
   never applied; they are listed as "not applied" so you can add them locally.
-- other top-level keys: when local and portable are both dicts (enabledPlugins,
-  extraKnownMarketplaces, modelSettings, sandbox, statusLine...), merged key by
-  key, recursively, LOCAL wins on conflicts and portable only adds missing keys.
-  Scalars and lists: portable wins.
-- env: merged per key, LOCAL wins; portable only adds missing keys (differing
-  keys are listed by name, values never printed).
+- other top-level keys: ONLY the keys listed in PREFERENCE_KEYS (portable value
+  wins: model, theme, effortLevel...) and DICT_KEYS (enabledPlugins,
+  extraKnownMarketplaces, modelSettings: merged key by key, recursively, LOCAL
+  wins) are applied. Every other portable key (safety switches, MCP server
+  lists, apiKeyHelper, statusLine, sandbox...) is never applied, only listed.
+- env: merged per key, LOCAL wins; portable only adds missing keys listed in
+  ENV_KEYS (others are listed by name; values are never printed).
+- autoMode: only soft_deny/environment are taken from portable; other portable
+  autoMode keys are never applied.
+- a malformed portable file (wrong types) aborts the install with nothing written.
 - RETIRED_HOOKS is the ONLY removal path: matching hooks are removed from local
   settings with a printed notice (empty groups/events are dropped).
 Idempotent: if nothing changes, nothing is written and no backup is made.
@@ -127,30 +131,72 @@ def merge_hooks(local: dict, portable: dict, skipped: list) -> dict:
     return out
 
 
+# The ONLY top-level portable keys install applies. Anything else in the portable file
+# (safety switches such as disableAllHooks / skipDangerousModePermissionPrompt /
+# enableAllProjectMcpServers, MCP allow/deny lists, apiKeyHelper and other command
+# keys, statusLine, sandbox...) is never applied, only listed by name as "not applied".
+PREFERENCE_KEYS = ("cleanupPeriodDays", "model", "availableModels", "enforceAvailableModels",
+                   "effortLevel", "theme", "switchModelsOnFlag")      # portable value wins
+DICT_KEYS = ("enabledPlugins", "extraKnownMarketplaces", "modelSettings")  # merged, local wins
+SPECIAL_KEYS = ("hooks", "autoMode", "permissions", "env")
+# env keys portable may ADD (a local value always wins). Others (NODE_OPTIONS, proxies,
+# ANTHROPIC_BASE_URL...) could redirect traffic or run code, so they are never added.
+ENV_KEYS = ("ENABLE_TOOL_SEARCH", "CLAUDE_CODE_SUBAGENT_MODEL")
+
+
+def check_shapes(portable: dict) -> None:
+    """Fail closed (no write) on a malformed portable file."""
+    for k in DICT_KEYS + SPECIAL_KEYS:
+        if k in portable and not isinstance(portable[k], dict):
+            sys.exit(f"settings.portable.json: {k} must be an object; nothing written")
+    for parent, k in (("permissions", "deny"), ("permissions", "ask"),
+                      ("autoMode", "soft_deny"), ("autoMode", "environment")):
+        if k in portable.get(parent, {}) and not isinstance(portable[parent][k], list):
+            sys.exit(f"settings.portable.json: {parent}.{k} must be a list; nothing written")
+
+
 def merge(local: dict, portable: dict, skipped: list, notes: list) -> dict:
-    merged = {**local, **portable}
-    special = {"hooks", "autoMode", "permissions", "env"}
-    for k in portable:
-        if k not in special and isinstance(local.get(k), dict) and isinstance(portable[k], dict):
-            merged[k] = deep_merge(local[k], portable[k])
+    check_shapes(portable)
+    merged = dict(local)
+    ignored = sorted(k for k in portable if k not in PREFERENCE_KEYS + DICT_KEYS + SPECIAL_KEYS)
+    if ignored:
+        notes.append("top-level keys not applied (not portable): " + ", ".join(ignored))
+    for k in PREFERENCE_KEYS:
+        if k in portable:
+            merged[k] = portable[k]
+    for k in DICT_KEYS:
+        if k in portable:
+            lv = local.get(k)
+            merged[k] = deep_merge(lv, portable[k]) if isinstance(lv, dict) else (
+                portable[k] if lv is None else lv)
     le, pe = local.get("env", {}), portable.get("env", {})
-    merged["env"] = {**pe, **le}
+    env = dict(le)
     for k in sorted(pe):
-        if k in le and le[k] != pe[k]:
-            notes.append(f"env {k}: local value kept (portable differs)")
-    if not merged["env"]:
-        merged.pop("env")
+        if k in le:
+            if le[k] != pe[k]:
+                notes.append(f"env {k}: local value kept (portable differs)")
+        elif k in ENV_KEYS:
+            env[k] = pe[k]
+        else:
+            notes.append(f"env {k} not applied (not in ENV_KEYS)")
+    if env:
+        merged["env"] = env
+    else:
+        merged.pop("env", None)
     if "hooks" in local or "hooks" in portable:
         merged["hooks"] = merge_hooks(local.get("hooks", {}), portable.get("hooks", {}), skipped)
-    if "autoMode" in local or "autoMode" in portable:
-        la, pa = local.get("autoMode", {}), portable.get("autoMode", {})
-        am = {**pa, **la}
+    if "autoMode" in portable:
+        la, pa = local.get("autoMode", {}), portable["autoMode"]
+        am = dict(la)
         for k in ("soft_deny", "environment"):
             if k in la or k in pa:
                 am[k] = union(la.get(k, []), pa.get(k, []))
+        extra = sorted(k for k in pa if k not in ("soft_deny", "environment") and la.get(k) != pa[k])
+        if extra:
+            notes.append("autoMode keys not applied (portable may only restrict): " + ", ".join(extra))
         merged["autoMode"] = am
-    if "permissions" in local or "permissions" in portable:
-        lp, pp = local.get("permissions", {}), portable.get("permissions", {})
+    if "permissions" in portable:
+        lp, pp = local.get("permissions", {}), portable["permissions"]
         perms = dict(lp)
         for k in ("deny", "ask"):
             if k in lp or k in pp:
@@ -165,8 +211,6 @@ def merge(local: dict, portable: dict, skipped: list, notes: list) -> dict:
                              + ", ".join(json.dumps(x) for x in extra)[:300])
         if perms:
             merged["permissions"] = perms
-        else:
-            merged.pop("permissions", None)
     return merged
 
 
