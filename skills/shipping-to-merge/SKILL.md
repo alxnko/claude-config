@@ -66,24 +66,37 @@ Green CI + passing tests is **not** review — every bug this gate has caught sh
 
 **Do NOT hand the reviewer a threat-list.** Enumerating the risks you already thought of ("check for TOCTOU, IDOR, timing") *narrows the reviewer's aperture to your list* and it will miss what you didn't name — this is an observed failure, not a theory. Anchor in the requirements, let the reviewer reason outward. Targeted probes are a supplement AFTER an open-ended pass, never the frame.
 
+**Blast-radius proof (behavior changes only — skip for trivial docs/mechanical edits).** Before review, name the ONE critical assumption that makes the change safe (e.g. "no other caller passes NULL here"). Treat a brief's claims about existing code as hypotheses, not facts. The builder verifies that assumption with the cheapest executable test or reproduction (one small proof — not a new test suite, and no PR scope expansion) and reports its output; reviewers stay read-only. If that is impractical, report the uncertainty explicitly — never claim it was proven.
+
 **A finding is a claim, not proof.** Verify each one yourself against the committed file before acting — reviewers cite stale mid-edit state, misread harness limitations as code bugs, and flag pre-existing/out-of-scope issues. Equally: do not dismiss a finding because tests pass. Sequential tests pass while a race ships.
 
 Triage: fix **Critical + Important** before you open the PR. Record **Minor** (fix or explicitly defer with a reason). If the reviewer is wrong, push back with evidence — and say so in the report. **Order to save gate runs:** you may run the reviewer on the committed branch after the scoped lanes are green and BEFORE the full gate, then fix, then run the full gate ONCE on the final code. Either way the last full gate must be on the exact tip you push; re-run it only if code changed after it.
+
+**Review-loop budget (applies to steps 3.5 and 5).** Default 3 review rounds per PR. Extend only while material (Critical/Important) findings stay open — including for security/data-lifecycle changes. The budget limits re-review churn; it is NOT the merge gate and never loosens it (mandatory Opus review of high-risk/unclear changes still applies). When it is spent:
+- All required findings resolved + checks green + the current HEAD independently reviewed (a behavior-changing HEAD always gets the required review, even if earlier rounds found only Minor items) → proceed per the step-6 gate.
+- Any Important/Critical still open → STOP and escalate: blocked, never approved.
+- Only nonblocking Minor suggestions left → record them as a follow-up list and stop reviewing, unless repo policy requires otherwise.
+- Reviewer unavailable, timed out, or unable to verify the latest HEAD → report review incomplete; never treat it as approval.
+
+Avoid reprocessing already-resolved, unchanged findings. Preserve every unresolved finding across pushes until it is verified fixed or explicitly dismissed with evidence; evaluate new findings against the current HEAD. A new push never automatically resolves a prior finding. Decline cheap-looking extras with a written reason.
 
 ### 4. Push & open the PR
 - Push the branch. **Verify the pushed tip equals your local HEAD** (`git rev-parse HEAD` == `git rev-parse @{u}`). "Fixed/pushed" claims have been false before — confirm.
 - One PR, full metadata in the body. Target the default branch.
 
 ### 5. Babysit — reviews + CI
+- **Supervise quietly.** Prefer ONE event-driven watcher per PR when the client offers one (T3 Code: `watch_pull_request` / `unwatch_pull_request`). Otherwise (Claude Code) use bounded, widely spaced checks — never model-polling loops, and no "still waiting" chatter. A watcher wake is news, not a merge decision: re-run the step-6 gates. Unwatch before handoff. On a GraphQL rate limit or "could not read", check `gh api rate_limit` and fall back to REST (`gh api repos/<o>/<r>/commits/<sha>/check-runs`) — that gives CI status ONLY: required reviews, unresolved threads, branch protection and mergeability must still be read and pass at step 6, and if any cannot be read the PR is not-ready. If no event-driven watcher is available, use bounded manual checks; watcher availability is not a merge gate. If the required CI, review, branch-protection or mergeability evidence cannot be retrieved, mark the PR not-ready — never infer readiness from a missing response or a rate-limit error.
 - Watch CI to completion. If it fails: read the actual failing job log, fix the **root cause**, push, re-confirm tip, watch again. Loop until green. Do not declare green from a stale view — confirm the run is for the current tip.
 - Triage every review comment with `review-resolve` (pass the PR number). Fix real findings; reply with rationale on false ones. Resolve Gemini/Copilot threads.
-- `claude-mem:babysit` can drive this watch loop.
+- `claude-mem:babysit` can drive this watch loop. Never run two watchers on one PR (e.g. claude-mem:babysit plus `watch_pull_request`) — pick one.
+- Review rounds here follow the step-3.5 review-loop budget.
 
 ### 6. Final re-verify (the merge gate)
 All must be true, each checked with output — not memory:
 - [ ] CI fully green **for the current pushed tip** (not an earlier run).
 - [ ] **Step 3.5 code review ran** (or was explicitly declared config-only), and every Critical/Important is fixed or has a recorded rationale. Never merge product code that no reviewer saw. **If a spec/plan governed the change, the review verified the code AGAINST it (requirements met, no invariant/acceptance-criterion violated), not just for local correctness.**
 - [ ] All review threads resolved.
+- [ ] **Re-read the PR head SHA now** (`gh pr view <n> --json headRefOid -q .headRefOid`). It must equal the `<verified-sha>`: the exact HEAD that was independently reviewed AND CI-validated. If it differs, STOP — re-review/re-verify the delta; do not merge.
 - [ ] Base still current (`git diff --shortstat origin/<default>..HEAD` shows only your work).
 - [ ] **Conflicts: either state "no conflicts occurred", OR confirm `resolving-conflicts.md` was read and followed, pasting its loss-check output** (`git log --oneline backup/<branch>..HEAD`). This box cannot be ticked silently — an unanswered conflict question is an unverified merge.
 - [ ] Repo-specific invariants hold — e.g. for Alembic repos, `alembic heads` shows exactly **1** (back-to-back PRs cause dual heads).
@@ -91,8 +104,9 @@ All must be true, each checked with output — not memory:
 ### 7. Merge
 - **Merge commit only. Never squash, never rebase-merge.**
   ```bash
-  gh pr merge <n> --merge
+  gh pr merge <n> --merge --match-head-commit <verified-sha>
   ```
+  `<verified-sha>` is the step-6 SHA; the flag makes GitHub refuse the merge if the head moved. Never weaken branch protection/approvals to get past a refusal — re-verify instead.
 - Merge to the repo's **default branch** (detected in step 1 — master/test/mobile_app_dev as applicable).
 - After merge: `rtk proxy git diff <default>..HEAD` raw to confirm the merged content is what you intended (back-to-back merges have clobbered symbols before).
 
@@ -128,6 +142,8 @@ Why this is not optional: the failure mode is **silent loss**. Blanket-accepting
 
 Conflicts surface at step 3 (default branch moved under you) and step 6 (merge). If none occur, **say so explicitly in your report** — silence is not evidence of a clean merge.
 
+When asked to revive, take over or modernize an existing stale PR, read the stale-PR triage section of `resolving-conflicts.md` before modifying the branch, even when no Git conflict has occurred.
+
 ## Merge Autonomy
 
 This skill is **granted explicit standing authority to merge** once step 6 is fully green — it overrides the default "no merge without explicit ask" rule *for this skill only*. The grant is conditional: every box in step 6 verified with command output. Any unchecked box → STOP, do not merge, report what's blocking.
@@ -160,6 +176,9 @@ Deploy/promote to dev/prod is still NOT covered — merging to the default branc
 | "I'll just give the subagent a short brief" | An omitted requirement is a skipped gate. Paste the full build-subagent requirement list. |
 | "Unit tests pass, no need to run the app" | Runtime changes (UI/endpoint/CLI) need behavioral verification. Run it, or say it wasn't run. |
 | "More parallel agents = faster" | Past ~3 build agents per machine, load manufactures false reds and re-runs; everything gets slower. Cap at 3, full gate once per PR (see `delegating-to-subagents.md` resource rules). |
+| "The head is the same as when I looked" | Re-read it right before merging and pass `--match-head-commit <verified-sha>`; a differing SHA means re-review the delta. |
+| "Review budget is spent, so it's approved" | Budget ≠ gate. Open Important/Critical = blocked; a timed-out reviewer = incomplete, not approved. |
+| "The brief says X is how the code works" | A hypothesis. Name the one assumption that makes the change safe and test it, or report the uncertainty. |
 | "Subagent opened the PR, I can merge" | Orchestrator owns steps 5–7. Independently re-verify before merge — never hand off the merge gate. |
 
 ## Quick Reference
@@ -172,6 +191,6 @@ Deploy/promote to dev/prod is still NOT covered — merging to the default branc
 | Review | reviewer got the REQUIREMENTS + "what does this break elsewhere"; Critical/Important fixed; gate re-run |
 | Push | pushed tip == local HEAD |
 | PR | metadata complete, targets default branch |
-| Babysit | CI green for current tip + all reviews resolved |
-| Merge | step-6 checklist all output-verified → `gh pr merge --merge` |
+| Babysit | CI green for current tip + all reviews resolved; one watcher max, unwatched at handoff |
+| Merge | step-6 checklist all output-verified (head SHA re-read) → `gh pr merge --merge --match-head-commit <sha>` |
 | Clean up | `git worktree remove --force` (deletes folder), then `rm -rf` + `prune` — never just unregister |

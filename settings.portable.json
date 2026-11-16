@@ -4,6 +4,7 @@
     "ENABLE_TOOL_SEARCH": "auto",
     "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
   },
+  "model": "opus",
   "availableModels": [
     "opus",
     "sonnet",
@@ -151,7 +152,8 @@
   },
   "enabledPlugins": {
     "superpowers@superpowers-marketplace": true,
-    "claude-mem@thedotmack": true
+    "claude-mem@thedotmack": true,
+    "ponytail@ponytail": true
   },
   "extraKnownMarketplaces": {
     "superpowers-marketplace": {
@@ -173,6 +175,7 @@
       }
     }
   },
+  "effortLevel": "medium",
   "modelSettings": {
     "claude-opus-5": {
       "effortLevel": "medium"
@@ -185,6 +188,7 @@
     }
   },
   "theme": "dark",
+  "switchModelsOnFlag": false,
   "autoMode": {
     "soft_deny": [
       "$defaults",
@@ -217,7 +221,5 @@
       "**Org-specific CLIs**: rtk (seen 4\u00d7 in-project transcripts, 1\u00d7 in shell history; also referenced via ~/.claude/CLAUDE.md's @RTK.md import)",
       "routine under aits-infra/environments/prod/ prefix: treated as protected, not routine, per Sensitive remote targets / Protected deployment namespaces above"
     ]
-  },
-  "model": "opus",
-  "effortLevel": "medium"
+  }
 }

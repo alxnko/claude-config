@@ -59,3 +59,12 @@ PR is merged and verified.
 
 State explicitly what conflicted, how you resolved each one, and paste the section-4 output proving no
 commits vanished. "Resolved conflicts" with no evidence = treat as unverified.
+
+## Stale-PR triage — only when asked to revive/take over an old PR
+
+Before touching it, recommend ONE of REVIVE / REWORK / CLOSE-PROPOSAL, with evidence:
+- Did base touch the PR's files? `git diff --stat <merge-base>..origin/<default> -- <pr files>`
+- Did the idea already land? `git log origin/<default> --oneline -S'<key symbol>'` / `git grep` for it on base.
+- Verdict: already landed → CLOSE-PROPOSAL; still valid, base untouched or trivially merged → REVIVE; base changed the same area or the approach no longer fits → REWORK.
+
+Then use the procedure above (backup branch + merge-in; no rebase + force-push). Never close the PR, force-push, or merge without explicit user authorization — CLOSE-PROPOSAL is a recommendation only.
