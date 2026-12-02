@@ -19,3 +19,4 @@
 /skills/*
 !/skills/shipping-to-merge/
 !/skills/graphify/
+__pycache__/
