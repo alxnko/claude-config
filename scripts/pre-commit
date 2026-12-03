@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 python3 scripts/export-settings.py >/dev/null
 git add settings.portable.json skills-manifest.txt
+python3 scripts/check-config.py >/dev/null || { python3 scripts/check-config.py; echo "config-doctor found problems; commit refused" >&2; exit 1; }
 if command -v gitleaks >/dev/null; then
   gitleaks git --pre-commit --staged --no-banner . || { echo "gitleaks found a secret; commit refused" >&2; exit 1; }
 else
