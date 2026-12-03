@@ -11,12 +11,14 @@ never be committed.
 | Path | What |
 |---|---|
 | `CLAUDE.md`, `RTK.md` | Global instructions loaded in every project |
-| `agents/` | `sonnet-worker`, `opus-worker`, `sonnet-reviewer`, `opus-reviewer` (medium effort; model routing policy) |
+| `agents/` | `sonnet-worker`, `sonnet-fullstack-builder`, `opus-worker`, `sonnet-reviewer`, `opus-reviewer`, `haiku-scout`, `haiku-worker` (all medium effort) |
+| `orchestration-policy.json` | Machine-readable orchestration policy: allowed models, effort, per-agent `maxTurns`, admission classes, retired rules |
 | `skills/shipping-to-merge/`, `skills/graphify/` | My own skills |
 | `settings.portable.json` | `settings.json` with secrets and machine-local values removed (`$HOME` for paths) |
 | `skills-manifest.txt` | Third-party skills that were symlinks, so not committed; reinstall from their sources |
 | `hooks/prune-scratchpads.sh` | SessionStart hook |
-| `scripts/subagent-usage.py` | Subagent dispatches by type and token/context usage by model, from transcripts — measures the routing policy |
+| `scripts/subagent-usage.py` | From local transcripts: dispatches, tokens/cost by model, role and worktree, turns, tool calls, command and response times, review rounds, cost per accepted capability (`--accepted`) |
+| `scripts/check-config.py` | Configuration doctor: agents, `CLAUDE.md` and skills against `orchestration-policy.json`; `--project <repo>` reports drift of a repo's tracked `.claude/agents` |
 | `apply-model-ceiling.py` | Enforces the model policy (no Fable; Opus orchestrator, Sonnet default worker, medium effort) |
 | `scripts/` | `export-settings.py`, `install-settings.py`, `pre-commit` |
 
@@ -72,8 +74,25 @@ installer preserves them on every later run.
 - `scripts/install-settings.py` is an **additive merge** into `$HOME/.claude/settings.json`. It never removes or rewrites a local deny rule or `autoMode` entry, and removes a local hook only if it exactly matches a `RETIRED_HOOKS` entry: hooks are unioned by their identity (below), and `permissions.deny/ask` and `autoMode.soft_deny/environment` only grow (local entries first). Portable settings can only restrict permissions: portable `permissions.allow` and every other portable `permissions` key (`defaultMode`, `additionalDirectories`...) are never applied, only listed as "not applied" so you can add them locally. Install applies ONLY an allowlist of top-level keys: the preferences in `PREFERENCE_KEYS` (`model`, `availableModels`, `effortLevel`, `theme`...) take the portable value; `enabledPlugins`, `extraKnownMarketplaces` and `modelSettings` are merged key by key, recursively, local winning conflicts (a locally disabled plugin stays disabled); every other portable key (safety switches such as `disableAllHooks`, `skipDangerousModePermissionPrompt`, `enableAllProjectMcpServers`, MCP server lists, `apiKeyHelper`, `statusLine`, `sandbox`...) is never applied, only listed by name. Of `autoMode`, only `soft_deny`/`environment` are taken. `env` merges per key with local winning; portable may only add keys listed in `ENV_KEYS` (differing or unlisted keys are listed by name, never by value). A malformed portable file aborts the install with nothing written. A test keeps the tracked `settings.portable.json` inside the allowlist. `enforceAvailableModels` can only be turned on by portable. **Residual by design:** portable hooks, `enabledPlugins` and `extraKnownMarketplaces` run code on every machine that installs, so anyone who can merge to `main` here can run code there; review hook and plugin changes like code. Hook identity is (event, matcher, type, command/prompt/url), with a literal `$HOME` equal to the expanded path; on a match the local entry is kept as is (local timeouts win). `RETIRED_HOOKS` entries hold the exact old command string; `EXCLUDED_HOOKS` in the export script must list the same pairs (tested). Install preserves the mode of `settings.json` (0600 for a new file) and follows a symlinked file. Portable hooks whose program is missing are skipped (a skipped `PreToolUse` hook is reported loudly). `RETIRED_HOOKS` (in the script) is the only removal path: matching local hooks are removed with a printed notice. When you change or remove a portable hook, add its old form to `RETIRED_HOOKS` so old copies do not pile up. A second run changes nothing and makes no backup. Writes are atomic.
 - `scripts/export-settings.py` reads the live settings read-only and writes `settings.portable.json` and `skills-manifest.txt` into the repo the script lives in. `autoMode` is **hand-curated** in `settings.portable.json` (generic rules only, no org, host, repo or path names) and is never taken from the live file. Hooks listed in `EXCLUDED_HOOKS` (in the script, each with a reason) are left out of the export.
 - Tests: `python3 -m unittest discover -s scripts/tests -v` (temporary HOME, never the live settings).
+- Doctor: `python3 scripts/check-config.py` (exit 0 = consistent). The pre-commit hook runs it.
+- **The pre-commit hook re-exports your LIVE settings** into `settings.portable.json` and stages it on every commit from the main checkout, so any local hook or env change rides along. Review `git diff --cached -- settings.portable.json` before each commit. In a linked worktree (`git worktree add`) the hook skips the export; check `git diff origin/main -- settings.portable.json` before pushing a branch.
+- **Project copies override these agents.** A repo's tracked `.claude/agents/<name>.md` replaces the personal file of the same name in sessions started there. After changing agents here, run `python3 ~/.claude/scripts/check-config.py --project <repo>` for each such repo; it reports drift and never overwrites (mark intentional differences with `# config-doctor: allow-diff`).
 
 Text removed from `settings.portable.json` stays in git history; this repo is public, so treat anything once committed as published.
+
+## When changes take effect
+
+Checked against the Claude Code docs (sub-agents, skills, memory pages) for current versions; behaviour can differ in older releases.
+
+| Change | Takes effect |
+|---|---|
+| `skills/**/SKILL.md` and files a skill reads | In running sessions: skill directories are watched. Run `/reload-skills` if a new skill does not appear. |
+| `agents/*.md` (edited or new, incl. `maxTurns`) | The next delegation in running sessions: `~/.claude/agents/` and `.claude/agents/` are watched. An agent already running keeps its old definition. Restart if a new agent type is not found, if the session runs with `--disable-slash-commands`, or if the agent lives in an `--add-dir` directory. |
+| `CLAUDE.md` / `RTK.md` | Read at session start: start a fresh session. (After `/compact` the docs say the project-root `CLAUDE.md` is re-read; whether that also applies to the user-level `~/.claude/CLAUDE.md` is not stated, so do not rely on it.) |
+| `settings.json` (via `install-settings.py`) | Not covered by this note (not verified here); restart Claude Code to be safe. |
+| `orchestration-policy.json` | Read only by `check-config.py`; no session effect. |
+
+Uncertain: whether the orchestrator's agent list (the types it is told about) refreshes mid-session in every client; if a new type is missing from the list, start a new session.
 
 ## Keeping devices in sync
 
@@ -83,7 +102,7 @@ cd ~/.claude
 git add -A && git commit -m "…" && git push     # the pre-commit hook re-exports settings and scans for secrets
 
 # on the other devices
-cd ~/.claude && git pull && python3 scripts/install-settings.py
+cd ~/.claude && git pull && python3 scripts/install-settings.py && python3 scripts/check-config.py
 ```
 
 `git add -A` is safe here: the allowlist means only the files above can ever be

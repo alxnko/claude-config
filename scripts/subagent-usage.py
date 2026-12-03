@@ -2,7 +2,7 @@
 """Claude Code usage by role and by worktree/PR, from local transcripts (deduplicated).
 
 Usage: subagent-usage.py [PROJECT_DIR | --all-projects] [--since YYYY-MM-DD] [--until YYYY-MM-DD]
-                         [--prices prices.json] [--strict]
+                         [--prices prices.json] [--strict] [--accepted accepted.txt]
 
 Scope: PROJECT_DIR if given; --all-projects scans EVERY dir under ~/.claude/projects (HOME-relative);
 default = every ~/.claude/projects dir for the current repo (main checkout under any path spelling
@@ -26,6 +26,18 @@ silently: they are listed in an UNPRICED section. `--strict` exits 2 on any unpr
 
 These are ESTIMATES: processed tokens and API-equivalent dollars are NOT Max-plan quota, and Anthropic
 publishes no API-dollar -> plan conversion. "Context" = input + cache read + cache write.
+
+Activity (from transcript records, deduplicated by message.id / tool_use id like usage):
+agentic turns = unique assistant messages; tool calls by tool; agent lifetime = first..last record
+of a subagent file; command execution time = Bash tool_use -> its tool_result timestamp (for a
+background command that is only the launch time); model response time = a user/tool_result record
+-> the next assistant record (approximate: the record is written when its first block completes);
+queue/admission wait only for Bash commands containing `admit` or `queue`, and only as an
+ESTIMATED upper bound (wait + run cannot be split); resumes = SendMessage calls in main sessions;
+review rounds = reviewer-type dispatches per worktree named in the dispatch prompt.
+"--accepted" takes a file of accepted worktree/branch names (one per line, # comments) and prints
+subagent cost per accepted capability (orchestrator cost is not attributable per worktree).
+Anything the transcripts cannot establish is printed as "n/a (not measurable from transcripts)".
 """
 import argparse, collections, datetime, glob, json, os, re, statistics, sys
 
@@ -36,6 +48,7 @@ ap.add_argument("--since", default=(datetime.date.today() - datetime.timedelta(d
 ap.add_argument("--until", default="9999-12-31", help="exclusive end date YYYY-MM-DD")
 ap.add_argument("--prices")
 ap.add_argument("--strict", action="store_true", help="exit 2 if any unpriced model or conflict exists")
+ap.add_argument("--accepted", help="file of accepted worktree/branch names, one per line")
 a = ap.parse_args()
 ROOT = os.path.join(os.path.expanduser("~"), ".claude", "projects")
 
@@ -115,6 +128,11 @@ class Agent:
         self.role = None
         self.worktree = None
         self.usd = 0.0
+        self.turns = 0
+        self.tools = collections.Counter()
+        self.first = self.last = None
+        self.bash = []      # seconds per Bash tool_use with a result
+        self.resp = []      # (input ts, assistant ts)
 
     def note(self, r):
         """Per-record metadata (role, worktree named by the first user prompt)."""
@@ -151,6 +169,46 @@ class Resp:
 
 dispatch = collections.Counter()
 seen_dispatch = set()
+NA = "n/a (not measurable from transcripts)"
+main_act = Agent()     # activity of main (orchestrator) sessions
+turn_seen, tool_seen = set(), set()
+tool_done = {}         # tool_use_id -> first tool_result timestamp
+bash_uses = {}         # tool_use_id -> (agent, ts, command)
+resumes = 0
+review_rounds = collections.Counter()   # worktree -> reviewer dispatches
+
+
+def activity(ag, r, st):
+    """Turns, tool calls, lifetime and timing inputs for one record (st = per-file state)."""
+    ts = r.get("timestamp", "")
+    m = r.get("message") or {}
+    content = m.get("content")
+    if ts:
+        ag.first = min(ag.first or ts, ts)
+        ag.last = max(ag.last or ts, ts)
+    if r.get("type") == "user":
+        st["input_ts"] = ts
+        for b in content if isinstance(content, list) else []:
+            if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") not in tool_done:
+                tool_done[b.get("tool_use_id")] = ts
+        return
+    if r.get("type") != "assistant":
+        return
+    mid = m.get("id")
+    if mid and mid not in turn_seen:
+        turn_seen.add(mid)
+        ag.turns += 1
+        if st.get("input_ts"):
+            ag.resp.append((st["input_ts"], ts))
+            st["input_ts"] = None
+    for b in content if isinstance(content, list) else []:
+        if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id") not in tool_seen:
+            tool_seen.add(b.get("id"))
+            ag.tools[b.get("name")] += 1
+            if b.get("name") == "Bash":
+                bash_uses[b.get("id")] = (ag, ts, str((b.get("input") or {}).get("command", "")))
+
+
 main = collections.defaultdict(Agent)  # model -> Agent (main sessions, all files)
 sub_agents = []
 inventory = []
@@ -170,9 +228,12 @@ for f, is_sub in [(f, True) for f in subs] + [(f, False) for f in mains]:
     fag = Agent() if is_sub else None
     if is_sub:
         sub_agents.append(fag)
+    fstate = {}
     for r in records(f):
         if fag:
             fag.note(r)
+        if is_sub or not r.get("isSidechain"):
+            activity(fag or main_act, r, fstate)
         m = r.get("message") or {}
         content = m.get("content")
         if not is_sub and r.get("type") == "assistant" and isinstance(content, list):
@@ -183,6 +244,12 @@ for f, is_sub in [(f, True) for f in subs] + [(f, False) for f in mains]:
                     seen_dispatch.add(b.get("id"))
                     i = b.get("input") or {}
                     dispatch[(i.get("subagent_type") or "(untyped)") + (f" model={i['model']}" if i.get("model") else "")] += 1
+                    if "reviewer" in (i.get("subagent_type") or ""):
+                        hit = WORKTREE.search(str(i.get("prompt", "")))
+                        review_rounds[hit.group(1).rstrip(".") if hit else "-"] += 1
+                elif b.get("type") == "tool_use" and b.get("name") == "SendMessage" and b.get("id") not in seen_dispatch:
+                    seen_dispatch.add(b.get("id"))
+                    resumes += 1
         u = m.get("usage")
         if not (u and m.get("model")) or m["model"] == "<synthetic>":
             continue
@@ -325,6 +392,86 @@ for wt, group in sorted(by_wt.items(), key=lambda kv: -sum(x.ctx for x in kv[1])
     roles = collections.Counter(x.role for x in group)
     line(wt[:44], group)
     print(f"  {'':44} roles: {', '.join(f'{k}×{v}' for k, v in roles.most_common())}")
+
+
+def dur(pairs):
+    out = []
+    for t0, t1 in pairs:
+        x, y = _t(t0), _t(t1)
+        if x is not None and y is not None and y >= x:
+            out.append(y - x)
+    return out
+
+
+def fmt(sec):
+    return f"{sec:.1f}s" if sec < 120 else f"{sec/60:.1f}m" if sec < 7200 else f"{sec/3600:.1f}h"
+
+
+def stats(xs):
+    if not xs:
+        return "n=0"
+    xs = sorted(xs)
+    return f"n={len(xs)} total={fmt(sum(xs))} med={fmt(statistics.median(xs))} max={fmt(xs[-1])}"
+
+
+unmatched_bash, queued = 0, []
+for tid, (ag, ts, cmd) in bash_uses.items():
+    d = dur([(ts, tool_done[tid])]) if tid in tool_done else []
+    if not d:
+        unmatched_bash += 1
+        continue
+    ag.bash.append(d[0])
+    if re.search(r"\badmit\b|\bqueue\b", cmd):
+        queued.append(d[0])
+
+
+def activity_line(label, group, lifetime=True):
+    life = dur([(x.first, x.last) for x in group if x.first and x.last]) if lifetime else []
+    resp = [s for x in group for s in dur(x.resp)]
+    print(f"  {label:44} turns={sum(x.turns for x in group):6} tool_calls={sum(sum(x.tools.values()) for x in group):6}"
+          f" lifetime[{stats(life) if lifetime else 'n/a'}]")
+    print(f"  {'':44} bash_exec[{stats([s for x in group for s in x.bash])}] model_response[{stats(resp)}]")
+
+
+print("\nagent activity (turns = unique assistant messages; times from record timestamps):")
+activity_line("main session (orchestrator)", [main_act], lifetime=False)
+for role in sorted({x.role for x in agents}):
+    activity_line(role, [x for x in agents if x.role == role])
+print("\ntool calls by tool (main + subagents):")
+all_tools = collections.Counter(main_act.tools)
+for x in agents:
+    all_tools.update(x.tools)
+for k, v in all_tools.most_common(20):
+    print(f"  {str(k):28} {v}")
+print(f"  (Bash calls without a matching result in the window: {unmatched_bash})")
+print("\nadmission/queue wait:")
+if queued:
+    print(f"  commands with admit/queue markers: {stats(queued)}  (ESTIMATED upper bound: wait + run, not separable)")
+else:
+    print(f"  commands with admit/queue markers: none  -> {NA}")
+print(f"  other commands: {NA}")
+print(f"\nhandoffs: {NA}")
+print(f"resumes (SendMessage calls in main sessions): {resumes}")
+print(f"peak context: see 'peak med/max' per group above")
+print("\nreview rounds (reviewer dispatches per worktree named in the prompt; '-' = none named):")
+for wt, n in sorted(review_rounds.items(), key=lambda kv: (-kv[1], kv[0])) or [("(none)", 0)]:
+    print(f"  {wt[:44]:44} {n}")
+if a.accepted:
+    try:
+        acc = [ln.strip() for ln in open(a.accepted) if ln.strip() and not ln.lstrip().startswith("#")]
+    except OSError as e:
+        sys.exit(f"--accepted: {e}")
+    print(f"\ncost per accepted capability ({len(acc)} accepted; subagent cost by worktree, orchestrator not attributable):")
+    if not prices:
+        print(f"  needs --prices; {NA}")
+    else:
+        found = {w: [x for x in agents if x.worktree == w] for w in acc}
+        missing = [w for w, g in found.items() if not g]
+        usd = sum(x.usd for g in found.values() for x in g)
+        print(f"  subagent total ${usd:,.2f}; per accepted capability ${usd / len(acc):,.2f}" if acc else f"  {NA}")
+        print(f"  review rounds on accepted: {sum(review_rounds.get(w, 0) for w in acc)}")
+        if missing:
+            print(f"  accepted with no matching subagent worktree: {', '.join(missing)}")
 if a.strict and (unpriced or conflicts):
     print(f"--strict: {len(unpriced)} unpriced model(s), {conflicts} conflict(s)", file=sys.stderr)
     sys.exit(2)

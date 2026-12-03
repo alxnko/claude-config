@@ -176,5 +176,104 @@ class TestRewrites(Base):
         self.assertIn(self.LABEL + ": 0 responses", p.stdout)
 
 
+def user(ts, results=(), text=None):
+    content = [{"type": "tool_result", "tool_use_id": t, "content": "ok"} for t in results]
+    if text:
+        content.append({"type": "text", "text": text})
+    return {"type": "user", "timestamp": ts, "message": {"role": "user", "content": content}}
+
+
+def tool_rec(mid, ts, *uses, extra=None):
+    r = rec(mid, ts=ts, extra=extra)
+    r["message"]["content"] = [{"type": "tool_use", "id": i, "name": n, "input": inp} for i, n, inp in uses]
+    return r
+
+
+class TestActivity(Base):
+    def section(self, p, start, end=None):
+        out = p.stdout.split(start, 1)[1]
+        return out.split(end, 1)[0] if end else out
+
+    def sub(self):
+        w = {"attributionAgent": "sonnet-worker"}
+        return [user("2026-10-20T10:00:00.000Z", text="work in .claude/worktrees/feat-a please"),
+                tool_rec("m1", "2026-10-20T10:00:04.000Z", ("t1", "Bash", {"command": "bun test x"}), extra=w),
+                tool_rec("m1", "2026-10-20T10:00:04.500Z", ("t1", "Bash", {"command": "bun test x"}), extra=w),
+                user("2026-10-20T10:00:34.000Z", results=["t1"]),
+                tool_rec("m2", "2026-10-20T10:00:36.000Z", ("t2", "Bash", {"command": "admit builder -- bun test y"}),
+                         ("t3", "Read", {"file_path": "a"}), extra=w),
+                user("2026-10-20T10:02:36.000Z", results=["t2", "t3"]),
+                rec("m3", ts="2026-10-20T10:03:00.000Z", extra=w)]
+
+    def main_recs(self):
+        return [user("2026-10-20T09:59:00.000Z", text="go"),
+                tool_rec("o1", "2026-10-20T09:59:10.000Z",
+                         ("d1", "Agent", {"subagent_type": "sonnet-worker", "prompt": "build .claude/worktrees/feat-a"})),
+                tool_rec("o2", "2026-10-20T10:10:00.000Z",
+                         ("d2", "Agent", {"subagent_type": "opus-reviewer", "prompt": "review .claude/worktrees/feat-a"}),
+                         ("d3", "Agent", {"subagent_type": "sonnet-reviewer", "prompt": "review .claude/worktrees/feat-a"}),
+                         ("s1", "SendMessage", {"to": "x", "message": "continue"}))]
+
+    def run_fixture(self, *args):
+        self.write("-p/s1.jsonl", self.main_recs())
+        self.write("-p/s1/subagents/agent-a.jsonl", self.sub())
+        return self.run_script(*args)
+
+    def test_turns_tools_and_timing(self):
+        p = self.run_fixture()
+        act = self.section(p, "agent activity", "tool calls by tool")
+        self.assertRegex(act, r"sonnet-worker\s+turns=\s*3 tool_calls=\s*3 lifetime\[n=1 total=3.0m")
+        self.assertRegex(act, r"bash_exec\[n=2 total=2.5m med=75.0s max=2.0m\]")
+        self.assertRegex(act, r"model_response\[n=3 total=30.0s med=4.0s max=24.0s\]")  # 4s, 2s, 24s; duplicate m1 record not counted
+        self.assertRegex(act, r"main session \(orchestrator\)\s+turns=\s*2 tool_calls=\s*4 lifetime\[n/a\]")
+        tools = self.section(p, "tool calls by tool", "admission/queue wait")
+        self.assertRegex(tools, r"Bash\s+2")
+        self.assertRegex(tools, r"Agent\s+3")
+
+    def test_queue_wait_only_for_marked_commands(self):
+        p = self.run_fixture()
+        self.assertIn("commands with admit/queue markers: n=1 total=2.0m", p.stdout)
+        self.assertIn("ESTIMATED upper bound", p.stdout)
+        self.assertIn("other commands: n/a (not measurable from transcripts)", p.stdout)
+
+    def test_queue_wait_na_without_markers(self):
+        self.write("-p/s1.jsonl", [rec("msg_1")])
+        p = self.run_script()
+        self.assertIn("commands with admit/queue markers: none  -> n/a (not measurable from transcripts)", p.stdout)
+
+    def test_handoffs_resumes_review_rounds(self):
+        p = self.run_fixture()
+        self.assertIn("handoffs: n/a (not measurable from transcripts)", p.stdout)
+        self.assertIn("resumes (SendMessage calls in main sessions): 1", p.stdout)
+        rounds = self.section(p, "review rounds")
+        self.assertRegex(rounds, r"feat-a\s+2")
+
+    def test_cost_per_accepted(self):
+        acc = os.path.join(self.home, "accepted.txt")
+        with open(acc, "w") as fh:
+            fh.write("# accepted\nfeat-a\nfeat-missing\n")
+        p = self.run_fixture("--accepted", acc)
+        out = self.section(p, "cost per accepted capability")
+        # three sub responses at $0.007 each = $0.021, over 2 accepted
+        self.assertIn("subagent total $0.02; per accepted capability $0.01", out)
+        self.assertIn("review rounds on accepted: 2", out)
+        self.assertIn("accepted with no matching subagent worktree: feat-missing", out)
+
+    def test_accepted_without_prices_is_na(self):
+        acc = os.path.join(self.home, "accepted.txt")
+        with open(acc, "w") as fh:
+            fh.write("feat-a\n")
+        self.write("-p/s1.jsonl", [rec("msg_1")])
+        cmd = [sys.executable, SCRIPT, "--all-projects", "--since", "2026-10-01", "--accepted", acc]
+        p = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "HOME": self.home})
+        self.assertIn("needs --prices; n/a (not measurable from transcripts)", p.stdout)
+
+    def test_existing_outputs_kept(self):
+        p = self.run_fixture()
+        for head in ("coverage:", "dispatches by subagent_type", "subagents by role:", "subagents by worktree"):
+            self.assertIn(head, p.stdout)
+        self.assertAlmostEqual(self.total(p), 0.021 + 0.014, places=6)
+
+
 if __name__ == "__main__":
     unittest.main()

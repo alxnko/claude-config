@@ -1,196 +1,149 @@
 ---
 name: shipping-to-merge
-description: Use when taking a finished repo change all the way to merged — isolating work in a worktree+branch, verifying with the full local gate, opening one PR per repo, babysitting reviews and CI, and auto-merging to the repo's default branch once fully green. Triggers include "ship this", "open a PR and merge when it's green", "take this to master", per-repo delivery, or driving an existing PR to merge.
+description: Use when taking repo changes all the way to merged — planning capabilities, building them in isolated worktrees (yourself or via builder subagents), independent review, integration, one authoritative verification of the exact candidate under the repository's own policy, exact-head merge, deploy check and acceptance evidence. Triggers include "ship this", "open a PR and merge when it's green", "take this to main", running a merge train, or driving an existing PR to merge.
 ---
 
 # Shipping to Merge
 
 ## Overview
 
-Drive one repo's change from working tree to merged on the default branch, with no skipped gate. The whole value is the gates: this skill exists because agents repeatedly merge too early, push nothing while claiming "fixed", open PRs off a stale base, or squash-merge. Every step below is a real, observed failure turned into a checkpoint.
+Drive changes from plan to merged and accepted, with no skipped gate. Agents repeatedly merge too early, claim "fixed" without pushing, gate stale or unreviewed candidates, or lose work in conflicts; every step below is an observed failure turned into a checkpoint.
 
-**Core principle:** Never advance a stage until the prior stage's gate is *verified with command output*, not assumed. Evidence before assertions. (REQUIRED BACKGROUND: `superpowers:verification-before-completion`.)
+**Core principle:** never advance a stage until the prior stage is *verified with command output*. Evidence before assertions (REQUIRED BACKGROUND: `superpowers:verification-before-completion`).
 
-**Scope per invocation:** ONE repo, ONE branch, ONE PR. Multiple repos → run this whole cycle serially, repo A fully merged before starting B. This matches "one PR per repo, when fully ready."
+**Unit of work:** one coherent capability per branch and PR. Independent capabilities and independent repos run in parallel, each with its own pipeline. Dependent changes are integrated together (see § 5).
 
-## When to Use
+**Verification policy belongs to the repository.** This skill never hardcodes a command. Before shipping, read the repo's own instructions (`CLAUDE.md`/`AGENTS.md`/`CONTRIBUTING`) and record three things: the **fast checks** (seconds; format, lint, types), the **scoped tests** for a changed area, and the **authoritative verification** (hosted CI, a local gate, or a trusted task-level evidence system) plus any admission tool that schedules expensive commands. If the repo documents none, ask once, then use its CI as authoritative.
 
-- A repo's change is built (or nearly) and you want it isolated, verified, PR'd, and merged.
-- You have an open PR and want it babysat to a clean merge.
-- NOT for: exploratory work, work the user hasn't asked to ship, or anything spanning repos in one branch.
-
-## The Pipeline (each arrow is a gate — do not cross it unverified)
+## The pipeline
 
 ```
-worktree+branch → build → FULL verify → CODE REVIEW → push → PR → babysit (reviews+CI) → final re-verify → merge → clean up worktree
+plan capabilities → build in worktrees (parallel) → scoped checks + push (draft PR) → independent review
+  → integration → authoritative verification of the exact candidate → exact-head merge + deploy check → acceptance evidence
 ```
 
-### 1. Isolate — worktree + fresh branch
-- **Worktree location is fixed: `<repo>/.claude/worktrees/<branch>` — never the repo root, never a sibling `../wt-*` dir.** Create it explicitly so the worktree skill's default placement can't dump `wt-*` into the project root or a sibling folder:
+| Stage | Owner | Gate before advancing |
+|---|---|---|
+| 1. Plan | orchestrator | each capability has requirements, acceptance outcomes, high-risk notes, file/ownership map |
+| 2. Build | builder (or you) | fast checks + scoped tests green, committed, `HEAD == @{u}` |
+| 3. Draft PR | builder or orchestrator | status line present; a draft never triggers the authoritative gate by itself |
+| 4. Review | orchestrator dispatches, reviewer reads | Critical/Important fixed or ruled out with evidence; current HEAD reviewed |
+| 5. Integration | orchestrator | base current, shared files/migrations/generated contracts resolved, scoped checks on the integrated tree |
+| 6. Verify | orchestrator, repo policy | authoritative verdict for the EXACT candidate SHA/tree |
+| 7. Merge + deploy | orchestrator | step-7 checklist; `--match-head-commit`; deployed version observed when the repo deploys on merge |
+| 8. Accept | orchestrator | required outcomes established with evidence; only then close issues |
+
+### 1. Plan capabilities
+- One capability = one user-visible outcome with everything it needs (API, data, contracts, generated clients, web/mobile/admin clients, localization, tests, docs). Split only at a genuine **review, deployment, compatibility, irreversible-migration or rollback** boundary — not by platform or line count.
+- For each capability write: governing requirements (spec/plan/ADR excerpt), acceptance outcomes, edge cases settled up front (NULL/empty, lock modes, failure after an irreversible effect), files it will own, shared files it will touch (registries, translations, migrations, generated code) and the reviewer tier it will need.
+- Decide the merge shape now: independent capabilities merge individually; coupled ones go through integration as one batch (§ 5).
+
+### 2. Build — isolated worktree + branch
+- **Worktree location is fixed: `<repo>/.claude/worktrees/<branch>`** — never the repo root, never a sibling dir:
   ```bash
   root=$(git rev-parse --show-toplevel)
-  git -C "$root" worktree add "$root/.claude/worktrees/<branch>" -b <branch> origin/<default-branch>
+  def=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name)   # NOT always main/master
+  git -C "$root" fetch origin && git -C "$root" worktree add "$root/.claude/worktrees/<branch>" -b <branch> "origin/$def"
   ```
-  `.claude/worktrees/` is gitignored in these repos; if it isn't, add it. Pass this exact path when delegating to `superpowers:using-git-worktrees`.
-- Branch off the repo's **current default-branch tip**, not whatever is checked out.
-- Detect the default branch — it is NOT always `master`:
-  ```bash
-  gh repo view --json defaultBranchRef -q .defaultBranchRef.name   # e.g. master | test | mobile_app_dev
-  ```
-- Confirm you are on the worktree's branch and path before editing: `git rev-parse --show-toplevel` and `git branch --show-current`. (Absolute worktree paths have silently hit the main checkout before; parallel agents have hijacked the branch.)
+  `.claude/worktrees/` must be gitignored; add it if not. Confirm `git rev-parse --show-toplevel` and `git branch --show-current` before editing.
+- Implement; after each phase run the fast checks and the scoped tests for that area, then commit (Conventional Commits, never `--no-verify`).
+- **Builders never run the authoritative gate.** Expensive commands go through the repo's admission tool when it has one (see `delegating-to-subagents.md` § Agent concurrency vs command concurrency). A builder that is queued keeps working on other parts and reports its queue id; it never sits blocked.
+- **Blast-radius proof (behaviour changes):** name the ONE assumption that makes the change safe ("no other caller passes NULL here"), verify it with the cheapest executable check, and report its output — or report the uncertainty. A brief's claims about existing code are hypotheses.
+- Runtime changes (UI, endpoint, CLI) need behavioural verification: run it and observe, or say explicitly that it was not run.
 
-### 2. Build
-- Implement on the branch. Per-phase, run only the **scoped fast lane** (`scripts/test-fast.sh tests/<domain>` or the repo's equivalent). Commit a phase only when its fast lane is green.
-- Commit messages: Conventional Commits. **Never** `--no-verify`.
+### 3. Push and draft PR
+- Push and prove it: `git rev-parse HEAD` == `git rev-parse @{u}`.
+- Where the repo permits drafts, open a **draft PR early** with a status line in the body: `Status: implementing | reviewed | integration-ready | verifying`. Update it as the work moves. A draft PR is a coordination surface; it never starts the authoritative verification on its own and is never merged while in draft. Where hosted CI runs automatically on every push, treat that run as advisory until stage 6.
+- PR body: the capability, requirements covered, acceptance outcomes, high-risk notes, test evidence, the status line.
 
-### 3. FULL verify — the pre-PR gate (MANDATORY, no exceptions)
-- Run the repo's complete gate (`scripts/verify.sh`, or the project's documented full lint+types+tests command). Fix **everything**. Open the PR only when it is fully green.
-- Confirm base is not stale before PR:
-  ```bash
-  rtk proxy git fetch origin
-  rtk proxy git diff --shortstat origin/<default-branch>..HEAD   # raw range; plain `rtk git diff` lies (summary, not patch)
-  ```
-  If default-branch moved under you, rebase/merge it in and re-run the full gate.
+### 4. Independent review (REQUIRED SUB-SKILL: `superpowers:requesting-code-review`)
+The orchestrator dispatches the reviewer — never the builder, never the builder's own pick. Green tests are not review: every bug this stage catches shipped green. Config-only changes may skip; say so explicitly.
+- **Tier by consequence, not path:** routine → `sonnet-reviewer`; high-risk behaviour or unclear → `opus-reviewer` (see `delegating-to-subagents.md` § Review routing).
+- **Fill the skill's template** (`code-reviewer.md` in that skill) — `{DESCRIPTION}`, `{PLAN_OR_REQUIREMENTS}` (the governing text pasted, not a path), `{BASE_SHA}`, `{HEAD_SHA}` — and add: *"Trace what this change breaks elsewhere — list every existing read/write path that depends on what it altered"* and *"if the PLAN or SPEC itself is wrong, say so"*. A diff that is internally clean but fails a governing requirement is a FAIL.
+- **No threat lists.** Enumerating your suspected risks narrows the reviewer to them. Anchor in requirements; targeted probes only after an open-ended pass.
+- **A finding is a claim.** Verify each against the committed file before acting; equally, never dismiss one because tests pass — sequential tests pass while a race ships.
+- **Review-round budget:** default 3 rounds per PR; extend only while Critical/Important findings stay open. Budget spent with Important/Critical open → blocked and escalated, never approved. A reviewer that timed out or did not see the current HEAD → review incomplete, not approval. Only nonblocking Minor suggestions left → record them as a follow-up list and stop reviewing, unless repo policy requires otherwise. Preserve unresolved findings across pushes; a push never resolves a finding by itself. Re-review only the delta (plus, for high-risk changes, the invariant it touches across the combined diff).
+- Fixes go back to a builder (fresh agent with a precise handoff unless the previous one is still small); set the PR status to `reviewed` once the current HEAD has a clean verdict.
 
-### 3.5. CODE REVIEW — mandatory, BEFORE you push/open the PR (REQUIRED SUB-SKILL: `superpowers:requesting-code-review`)
+### 5. Integration — make the candidate
+Integration is where parallel work becomes one tree. The orchestrator owns it (or one explicitly named integration owner).
+- Bring each reviewed branch onto the current default branch (merge-in; see `resolving-conflicts.md` for any conflict, and for semantic conflicts that git does not flag).
+- Resolve shared surfaces deliberately: append-only registries by structured union; generated files **regenerated**, never hand-merged; migrations renumbered into the final order (never renumber or rewrite one that was already applied anywhere).
+- Run fast checks and the scoped tests of every touched area on the integrated tree. Any non-mechanical integration edit gets a delta review.
+- Choose the train shape and record it:
+  - **Atomic batch:** the combined tree is verified once and lands as one unit (one merge of an integration branch). Nothing lands separately.
+  - **Individual train:** members land one by one, and EVERY intermediate tree that will exist on the default branch gets its own authoritative verdict. A green final tree proves nothing about the intermediate ones.
+- Set PR status `integration-ready`. **Never submit a candidate for verification before review and integration** — unreviewed or stale candidates are the main source of wasted gate runs.
 
-Green CI + passing tests is **not** review — every bug this gate has caught shipped with both green. Review the committed work on the branch *before* it becomes a PR, so findings are fixed in the branch instead of argued in PR comments. Every change touching product code gets a reviewer subagent. Config-only changes (CI yaml, editorconfig, lockfiles) may skip — state that explicitly.
+### 6. Authoritative verification of the exact candidate
+- Run the repository's authoritative verification once, on the exact integrated SHA/tree, under the repo's own policy (hosted CI, local gate through its admission/lease, or a trusted evidence system). The orchestrator runs it at **normal priority**; it is the reserved R3 job. No duplicate pre-entry gate on an identical tree.
+- Record `<verified-sha>` and the verbatim verdict lines. Set PR status `verifying`, then report the result.
+- **On red:** read the actual failure. A failure with no assertion failure under load is contention — re-run that test, never loosen it. For a failed batch, find the failing member by gating **subsets with interaction checks** (members that touch the same surface are tested together), not by assuming monotonic bisection.
+- Any commit after verification invalidates it unless the repo's policy classifies that commit as non-executable (prose docs nothing reads). `CLAUDE.md`/`AGENTS.md`, generated specs, CI files and anything a test parses are executable.
 
-**Fill the skill's actual template — don't improvise one.** It lives at `superpowers/skills/requesting-code-review/code-reviewer.md`; read it and fill it. Hand-rolled prompts silently drop its checklist (testing-verifies-real-behavior-not-mocks, migration strategy, backward compatibility, plan-alignment, the explicit Ready-to-merge verdict, and "if the PLAN itself is wrong, say so").
+### 7. Merge + deploy check
+All must be true, each checked with output, not memory:
+- [ ] Authoritative verdict green for `<verified-sha>` (not an earlier run); required hosted checks green for that SHA.
+- [ ] Current HEAD independently reviewed; every Critical/Important fixed or ruled out with recorded evidence; review threads resolved. If a spec governed the change, the review checked the code against it.
+- [ ] PR is out of draft; **head re-read now** (`gh pr view <n> --json headRefOid -q .headRefOid`) equals `<verified-sha>`. Differs → STOP, re-review and re-verify the delta.
+- [ ] Base current, or the verified candidate already contains the current base.
+- [ ] Conflicts: state "none occurred", or paste the loss-check output from `resolving-conflicts.md`. Silence is not evidence.
+- [ ] Repo invariants hold (e.g. a single migration head).
 
-**The reviewer MUST be given the requirements, not just the diff.** Fill all four placeholders: `{DESCRIPTION}`, `{PLAN_OR_REQUIREMENTS}` (the actual plan/task text the change must satisfy — a file path is not enough if the reviewer won't open it), `{BASE_SHA}`, `{HEAD_SHA}`. A reviewer without requirements can only check the code against itself.
-
-**When a spec or plan governs the change, review the code AGAINST it — not just for local correctness.** If the repo has a spec, design doc, or an implementation plan with acceptance criteria that this change implements (e.g. `docs/specs/*`, `docs/plans/*`, an ADR, a ticket), the reviewer MUST be handed that source text (paste it or the exact excerpt — a bare path the reviewer won't open is a skipped requirement) and MUST answer, per governing requirement: *is this requirement actually met by the code, is any invariant/acceptance-criterion violated, and does the change silently deviate from what the spec/plan mandates?* A change whose diff is internally clean but that fails a spec requirement, weakens a documented invariant, or drifts from the plan is a FAIL — "the code is self-consistent" is not the bar. Include the standing instruction *"if the PLAN or SPEC itself is wrong, say so"* so a reviewer who spots a bad requirement flags it rather than faithfully implementing a mistake. Where no spec/plan governs the change, review against the stated `{DESCRIPTION}`/requirements as before.
-
-**Add one instruction beyond the template:** *"Trace what this change breaks elsewhere — list every existing read/write path that depends on what it altered."* Cross-cutting integration gaps are the highest-value class of finding and never show up in a diff-local read.
-
-**Do NOT hand the reviewer a threat-list.** Enumerating the risks you already thought of ("check for TOCTOU, IDOR, timing") *narrows the reviewer's aperture to your list* and it will miss what you didn't name — this is an observed failure, not a theory. Anchor in the requirements, let the reviewer reason outward. Targeted probes are a supplement AFTER an open-ended pass, never the frame.
-
-**Blast-radius proof (behavior changes only — skip for trivial docs/mechanical edits).** Before review, name the ONE critical assumption that makes the change safe (e.g. "no other caller passes NULL here"). Treat a brief's claims about existing code as hypotheses, not facts. The builder verifies that assumption with the cheapest executable test or reproduction (one small proof — not a new test suite, and no PR scope expansion) and reports its output; reviewers stay read-only. If that is impractical, report the uncertainty explicitly — never claim it was proven.
-
-**A finding is a claim, not proof.** Verify each one yourself against the committed file before acting — reviewers cite stale mid-edit state, misread harness limitations as code bugs, and flag pre-existing/out-of-scope issues. Equally: do not dismiss a finding because tests pass. Sequential tests pass while a race ships.
-
-Triage: fix **Critical + Important** before you open the PR. Record **Minor** (fix or explicitly defer with a reason). If the reviewer is wrong, push back with evidence — and say so in the report. **Order to save gate runs:** you may run the reviewer on the committed branch after the scoped lanes are green and BEFORE the full gate, then fix, then run the full gate ONCE on the final code. Either way the last full gate must be on the exact tip you push; re-run it only if code changed after it.
-
-**Review-loop budget (applies to steps 3.5 and 5).** Default 3 review rounds per PR. Extend only while material (Critical/Important) findings stay open — including for security/data-lifecycle changes. The budget limits re-review churn; it is NOT the merge gate and never loosens it (mandatory Opus review of high-risk/unclear changes still applies). When it is spent:
-- All required findings resolved + checks green + the current HEAD independently reviewed (a behavior-changing HEAD always gets the required review, even if earlier rounds found only Minor items) → proceed per the step-6 gate.
-- Any Important/Critical still open → STOP and escalate: blocked, never approved.
-- Only nonblocking Minor suggestions left → record them as a follow-up list and stop reviewing, unless repo policy requires otherwise.
-- Reviewer unavailable, timed out, or unable to verify the latest HEAD → report review incomplete; never treat it as approval.
-
-Avoid reprocessing already-resolved, unchanged findings. Preserve every unresolved finding across pushes until it is verified fixed or explicitly dismissed with evidence; evaluate new findings against the current HEAD. A new push never automatically resolves a prior finding. Decline cheap-looking extras with a written reason.
-
-### 4. Push & open the PR
-- Push the branch. **Verify the pushed tip equals your local HEAD** (`git rev-parse HEAD` == `git rev-parse @{u}`). "Fixed/pushed" claims have been false before — confirm.
-- One PR, full metadata in the body. Target the default branch.
-
-### 5. Babysit — reviews + CI
-- **Supervise quietly.** Prefer ONE event-driven watcher per PR when the client offers one (T3 Code: `watch_pull_request` / `unwatch_pull_request`). Otherwise (Claude Code) use bounded, widely spaced checks — never model-polling loops, and no "still waiting" chatter. A watcher wake is news, not a merge decision: re-run the step-6 gates. Unwatch before handoff. On a GraphQL rate limit or "could not read", check `gh api rate_limit` and fall back to REST (`gh api repos/<o>/<r>/commits/<sha>/check-runs`) — that gives CI status ONLY: required reviews, unresolved threads, branch protection and mergeability must still be read and pass at step 6, and if any cannot be read the PR is not-ready. If no event-driven watcher is available, use bounded manual checks; watcher availability is not a merge gate. If the required CI, review, branch-protection or mergeability evidence cannot be retrieved, mark the PR not-ready — never infer readiness from a missing response or a rate-limit error.
-- Watch CI to completion. If it fails: read the actual failing job log, fix the **root cause**, push, re-confirm tip, watch again. Loop until green. Do not declare green from a stale view — confirm the run is for the current tip.
-- Triage every review comment with `review-resolve` (pass the PR number). Fix real findings; reply with rationale on false ones. Resolve Gemini/Copilot threads.
-- `claude-mem:babysit` can drive this watch loop. Never run two watchers on one PR (e.g. claude-mem:babysit plus `watch_pull_request`) — pick one.
-- Review rounds here follow the step-3.5 review-loop budget.
-
-### 6. Final re-verify (the merge gate)
-All must be true, each checked with output — not memory:
-- [ ] CI fully green **for the current pushed tip** (not an earlier run).
-- [ ] **Step 3.5 code review ran** (or was explicitly declared config-only), and every Critical/Important is fixed or has a recorded rationale. Never merge product code that no reviewer saw. **If a spec/plan governed the change, the review verified the code AGAINST it (requirements met, no invariant/acceptance-criterion violated), not just for local correctness.**
-- [ ] All review threads resolved.
-- [ ] **Re-read the PR head SHA now** (`gh pr view <n> --json headRefOid -q .headRefOid`). It must equal the `<verified-sha>`: the exact HEAD that was independently reviewed AND CI-validated. If it differs, STOP — re-review/re-verify the delta; do not merge.
-- [ ] Base still current (`git diff --shortstat origin/<default>..HEAD` shows only your work).
-- [ ] **Conflicts: either state "no conflicts occurred", OR confirm `resolving-conflicts.md` was read and followed, pasting its loss-check output** (`git log --oneline backup/<branch>..HEAD`). This box cannot be ticked silently — an unanswered conflict question is an unverified merge.
-- [ ] Repo-specific invariants hold — e.g. for Alembic repos, `alembic heads` shows exactly **1** (back-to-back PRs cause dual heads).
-
-### 7. Merge
-- **Merge commit only. Never squash, never rebase-merge.**
-  ```bash
-  gh pr merge <n> --merge --match-head-commit <verified-sha>
-  ```
-  `<verified-sha>` is the step-6 SHA; the flag makes GitHub refuse the merge if the head moved. Never weaken branch protection/approvals to get past a refusal — re-verify instead.
-- Merge to the repo's **default branch** (detected in step 1 — master/test/mobile_app_dev as applicable).
-- After merge: `rtk proxy git diff <default>..HEAD` raw to confirm the merged content is what you intended (back-to-back merges have clobbered symbols before).
-
-### 8. Clean up the worktree — remove the folder, don't just unregister
-Once the PR is merged and verified, tear down the worktree so no stale copy is left on disk. `git worktree remove` deletes the folder **and** the registry entry; `git worktree prune` alone only unregisters and leaves the directory behind — never stop at prune.
 ```bash
-root=$(git -C <main-repo> rev-parse --show-toplevel)   # run from the MAIN checkout, not the worktree
-git -C "$root" worktree remove "$root/.claude/worktrees/<branch>" --force
-rm -rf "$root/.claude/worktrees/<branch>"              # belt-and-suspenders: if the dir survived (locked/partial), delete it
-git -C "$root" worktree prune                          # drop any now-dangling registry entry
-git -C "$root" branch -d <branch>                      # delete the merged local branch
+gh pr merge <n> --merge --match-head-commit <verified-sha>
 ```
-- Confirm the folder is gone: `test -d "$root/.claude/worktrees/<branch>" && echo STILL-THERE || echo removed`.
-- Delete `backup/<branch>` too if you made one during conflict resolution.
+**Merge commit only. Never squash, never rebase-merge.** If a repository mandates squash or rebase merges, STOP and get an explicit owner decision before merging: those modes rewrite the branch's commits and defeat the backup-branch loss check in `resolving-conflicts.md`.
+Never weaken branch protection or approvals to get past a refusal — re-verify instead. After merge, confirm the merged content (`git diff` of the merge) is what was verified. If the repo deploys on merge, observe the deployed version/revision and a health signal before calling it shipped. Deploy/promotion beyond what the repo does on merge is NOT covered by this skill.
 
-## DELEGATING the build — load the requirements first
+### 8. Acceptance evidence
+- Close an issue only when its required outcomes are established with evidence (the scenario run, the deployed revision, the screenshot/recording/log the project asks for). "Merged" is not "accepted".
+- Report progress as merged capabilities, deployed versions and accepted outcomes — never as running agents or open branches.
 
-**Trigger (not a judgement call): you are about to dispatch a subagent to build any part of this change.**
+### 9. Clean up
+Only after the replacement content is merged and verified:
+```bash
+root=$(git -C <main-checkout> rev-parse --show-toplevel)   # from the MAIN checkout
+git -C "$root" worktree remove "$root/.claude/worktrees/<branch>" --force
+rm -rf "$root/.claude/worktrees/<branch>"; git -C "$root" worktree prune
+git -C "$root" branch -d <branch>
+test -d "$root/.claude/worktrees/<branch>" && echo STILL-THERE || echo removed   # confirm the folder is gone
+```
+Delete `backup/<branch>` too if you made one during conflict resolution.
+**Redundancy is proven by content, never by ancestry or line counts:** before deleting a branch or worktree that was not merged as-is, show that its added lines/functionality survive on the default branch (or were deliberately superseded), and that the worktree has no uncommitted work or running process. Keep refs until the replacement merges.
 
-Before you write that prompt: **Read `delegating-to-subagents.md` in this skill's directory and copy its requirement list into the prompt verbatim.**
+## Supervising PRs and CI
+- Prefer ONE event-driven watcher per PR when the client offers one; otherwise bounded, widely spaced checks. Never model-polling loops, never two watchers on one PR. A watcher wake is news, not a merge decision — re-run the step-7 checks. Unwatch before handoff.
+- If required CI, review, protection or mergeability evidence cannot be read (rate limit, API error), the PR is not ready. Never infer readiness from a missing response.
+- Triage every review comment: fix real findings, reply with evidence on false ones.
 
-Why this is not optional: **a subagent only does what its prompt says, so an omitted requirement is a skipped gate** — silently, and you won't see it until the defect ships. Every gap observed in practice traces to a requirement left out of the dispatch. The file also carries the non-negotiable division: you MAY delegate the build (steps 1–3.5); you MUST NOT delegate the merge gate (steps 5–7) — a subagent's "done, green, pushed" is a *claim*, and it has been false.
-
-If you do the build yourself, skip the file and say so.
+## DELEGATING — load the requirements first
+**Trigger: you are about to dispatch any subagent for this work.** Read `delegating-to-subagents.md` in this directory and copy its builder-brief requirements into the prompt. A subagent only does what its prompt says; an omitted requirement is a skipped gate. You MAY delegate building (stages 2–3) and reviewing (stage 4, read-only). You MUST NOT delegate integration decisions, the authoritative verification verdict or the merge.
 
 ## CONFLICT — stop and load the procedure
+**Trigger: any git command prints `CONFLICT`, a merge/rebase/cherry-pick exits non-zero, or two branches change the same key, registry, migration sequence or generated artifact.** STOP. Read `resolving-conflicts.md` in this directory first — its first step (a backup ref) is worthless if read afterwards. When asked to revive or take over a stale PR, read its stale-PR triage section before touching the branch.
 
-**Trigger (not a judgement call): any git command prints `CONFLICT`, or a merge/rebase/cherry-pick exits non-zero.**
+## Merge autonomy
+This skill grants standing authority to merge once every step-7 box is verified with output; any unchecked box → STOP and report. Deploy/promotion is not covered unless the repository does it on merge.
 
-When that happens: **STOP.** Do not open a conflicted file, do not resolve anything, do not reach for `--ours`/`--theirs`. **Read `resolving-conflicts.md` in this skill's directory first, then follow it.**
-
-Why this is not optional: the failure mode is **silent loss**. Blanket-accepting one side, or rebasing through a conflict, deletes real work while the merge looks clean, the markers are gone, and the gate passes — because the gate can only check the code that survived. Nothing downstream catches it. And the file's first step (`git branch backup/<branch>`, *before* resolving) is what makes the mistake undoable — it is worthless if you read it afterwards.
-
-Conflicts surface at step 3 (default branch moved under you) and step 6 (merge). If none occur, **say so explicitly in your report** — silence is not evidence of a clean merge.
-
-When asked to revive, take over or modernize an existing stale PR, read the stale-PR triage section of `resolving-conflicts.md` before modifying the branch, even when no Git conflict has occurred.
-
-## Merge Autonomy
-
-This skill is **granted explicit standing authority to merge** once step 6 is fully green — it overrides the default "no merge without explicit ask" rule *for this skill only*. The grant is conditional: every box in step 6 verified with command output. Any unchecked box → STOP, do not merge, report what's blocking.
-
-Deploy/promote to dev/prod is still NOT covered — merging to the default branch is the end of this skill.
-
-## Red Flags — STOP
+## Red flags — STOP
 
 | Thought | Reality |
 |---|---|
-| "Tests passed earlier, skip the full gate" | Full gate is mandatory pre-PR. Run it. |
-| "CI was green last I looked" | Confirm green for the *current* tip. Pushes invalidate prior runs. |
-| "I pushed the fix" | Verify `HEAD == @{u}`. Claims of pushing have been false. |
-| "Base is probably fine" | `git diff origin/<default>..HEAD` or it's stale. |
-| "Squash is cleaner" | Merge commit only. Always. |
-| "Default branch is master" | Detect it. FE=test, mobile=mobile_app_dev. |
-| "Worktree dir is fine in the repo root" | NO. `<repo>/.claude/worktrees/<branch>` only. `wt-*` in root or `../` is wrong. |
-| "`rtk git diff` shows the change" | That's a summary. Use `rtk proxy git diff` for the real patch/range. |
-| "`git log`/`--graph` shows the merge landed" | rtk's filtered `log`/`graph` **lies**: observed showing no merge commit and wrong parents on a correct merge. Anything load-bearing (did the merge commit land? what are its parents?) needs `rtk proxy git log` or `git rev-parse`. |
-| "I'll merge then check heads" | Check `alembic heads == 1` BEFORE merge. |
-| "Just accept theirs/ours to clear the conflict" | That discards a whole side = silent loss. Read both, keep both intents. |
-| "Rebase to tidy up before merge" | Rebase drops commits under conflict. Prefer `git merge`; verify commit count if you must rebase. |
-| "Conflict resolved, push it" | Snapshot a backup branch first, re-run the full gate after, grep for leftover `<<<<<<<` markers. |
-| "The subagent said it's green and pushed" | A claim, not evidence. Read the diff, confirm `HEAD==@{u}`, confirm CI green for that tip yourself. |
-| "CI is green and tests pass, skip the review" | Every bug this gate caught shipped green. Sequential tests pass while a race ships. Review anyway. |
-| "I'll list the risks so the reviewer focuses" | A threat-list *narrows* the reviewer to your list and blinds it to what you didn't name. Anchor in requirements; probe after. |
-| "The reviewer found it, so it's real" | A finding is a claim. Verify against the committed file — stale mid-edit reads and harness quirks masquerade as bugs. |
-| "That linter/IDE diagnostic is just stale mid-edit noise" | Verify before dismissing — the rule cuts BOTH ways. An undefined-name diagnostic was waved off as stale and shipped a `NameError` 500 to a live endpoint. Cheap to check: does the symbol exist in the committed file? |
-| "Review after the PR is open" | Fix in the branch, not in PR comments. Review at step 3.5, before push. |
-| "I'll just give the subagent a short brief" | An omitted requirement is a skipped gate. Paste the full build-subagent requirement list. |
-| "Unit tests pass, no need to run the app" | Runtime changes (UI/endpoint/CLI) need behavioral verification. Run it, or say it wasn't run. |
-| "More parallel agents = faster" | Past ~3 build agents per machine, load manufactures false reds and re-runs; everything gets slower. Cap at 3, full gate once per PR (see `delegating-to-subagents.md` resource rules). |
-| "The head is the same as when I looked" | Re-read it right before merging and pass `--match-head-commit <verified-sha>`; a differing SHA means re-review the delta. |
-| "Review budget is spent, so it's approved" | Budget ≠ gate. Open Important/Critical = blocked; a timed-out reviewer = incomplete, not approved. |
-| "The brief says X is how the code works" | A hypothesis. Name the one assumption that makes the change safe and test it, or report the uncertainty. |
-| "Subagent opened the PR, I can merge" | Orchestrator owns steps 5–7. Independently re-verify before merge — never hand off the merge gate. |
-
-## Quick Reference
-
-| Step | Gate to verify before advancing |
-|---|---|
-| Worktree | on correct branch+path, branched off live default tip |
-| Build | scoped fast lane green per phase |
-| Verify | full gate green + base not stale |
-| Review | reviewer got the REQUIREMENTS + "what does this break elsewhere"; Critical/Important fixed; gate re-run |
-| Push | pushed tip == local HEAD |
-| PR | metadata complete, targets default branch |
-| Babysit | CI green for current tip + all reviews resolved; one watcher max, unwatched at handoff |
-| Merge | step-6 checklist all output-verified (head SHA re-read) → `gh pr merge --merge --match-head-commit <sha>` |
-| Clean up | `git worktree remove --force` (deletes folder), then `rm -rf` + `prune` — never just unregister |
+| "Run the full gate before review, to be safe" | Review and integration come first; the authoritative verification runs once on the integrated candidate. |
+| "The builder should run the gate too" | Builders run fast checks + scoped tests. One authoritative run per candidate, owned by the orchestrator. |
+| "Let the builder pick its reviewer" | The orchestrator dispatches an independent reviewer by consequence. |
+| "Open the PR only when everything is green" | Draft PRs with a status line are fine; a draft never triggers or replaces the authoritative verification. |
+| "Split it by platform to keep it small" | One coherent capability per PR; split only at a real review/deploy/compat/migration/rollback boundary. |
+| "The final tree is green, so every step was" | Only for an atomic batch. An individual train needs a verdict per intermediate tree. |
+| "Bisect the failing batch" | Members interact; gate subsets with interaction checks. |
+| "More agents means the gate is busier" | Agents are cheap; commands are bounded by admission classes. Queue commands, not thinking. |
+| "Run the gate at low priority so the desktop stays smooth" | Low priority starves the gate. Gates run at normal priority; low priority only for explicit opt-in background work. |
+| "CI was green last I looked" | Confirm the verdict for the exact current SHA. |
+| "I pushed the fix" | Prove `HEAD == @{u}`. |
+| "The branch is an ancestor / has fewer lines, delete it" | Prove its content survives; keep the ref until its replacement merges. |
+| "Accept ours/theirs to clear the conflict" | That discards a side silently. Keep both intents; regenerate generated files. |
+| "The subagent says it's green and pushed" | A claim. Read the diff, check the tip, read the verdict yourself. |
+| "Review budget is spent, so it's approved" | Budget is not a gate; open Important/Critical = blocked. |
+| "Merged, close the issue" | Close only when the required outcomes are established with evidence. |
+| "`rtk git diff`/`log` shows it" | Filtered output summarises; use `rtk proxy git ...` for anything load-bearing. |

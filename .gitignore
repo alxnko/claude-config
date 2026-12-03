@@ -10,6 +10,7 @@
 !/RTK.md
 !/apply-model-ceiling.py
 !/settings.portable.json
+!/orchestration-policy.json
 !/skills-manifest.txt
 !/agents/
 !/hooks/
