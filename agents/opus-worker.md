@@ -1,6 +1,6 @@
 ---
 name: opus-worker
-description: ESCALATION / judgment worker (Opus 5.5, medium effort). Use only when the judgment cannot be settled in the brief before building — architecture or design choices, ambiguous or conflicting requirements, cross-cutting changes whose shape emerges while working, hard multi-system debugging with an unknown root cause, a design-only pass on a high-risk change (returns a brief, not code), or any task a Sonnet worker failed or needed significant correction on. Touching a high-risk area is NOT by itself a reason: once the design is settled, a Sonnet builder builds and opus-reviewer reviews. Route by judgment required, not by task size.
+description: ESCALATION / judgment worker (Opus 5.5, medium effort). Use only when the judgment cannot be settled in the brief before building — architecture or design choices, ambiguous or conflicting requirements, cross-cutting changes whose shape emerges while working, hard multi-system debugging with an unknown root cause, a design-only pass on a high-risk change (returns a brief, not code), or any task a Sonnet worker failed or needed significant correction on. Touching a high-risk area is NOT by itself a reason — once the design is settled, a Sonnet builder builds and opus-reviewer reviews. Route by judgment required, not by task size.
 model: opus
 effort: medium
 maxTurns: 180

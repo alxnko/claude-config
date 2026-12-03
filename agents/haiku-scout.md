@@ -1,6 +1,6 @@
 ---
 name: haiku-scout
-description: Cheap read-only lookup/extraction agent (Haiku, medium effort). Use for ONE bounded question with a short evidence-backed answer — where is symbol X / which files call Y, extract the failing tests + first error from a CI or gate log, list ids/rows matching a pattern, summarise a long command output. Not for judgment: never for correctness, security, design or review verdicts. Prefer a direct rg/grep/git command when that alone answers it.
+description: Cheap read-only lookup/extraction agent (Haiku, medium effort). Use for ONE bounded question with a short evidence-backed answer — where is symbol X / which files call Y, extract the failing tests + first error from a CI or gate log, list ids/rows matching a pattern, summarise a long command output. Not for judgment — never for correctness, security, design or review verdicts. Prefer a direct rg/grep/git command when that alone answers it.
 model: haiku
 effort: medium
 tools: Read, Grep, Glob, Bash
