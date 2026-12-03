@@ -2,8 +2,14 @@
 # Re-export portable settings and refuse any commit that carries a secret.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-python3 scripts/export-settings.py >/dev/null
-git add settings.portable.json skills-manifest.txt
+# Export the LIVE settings only from the main checkout: a linked worktree (a feature branch) must not
+# pick up machine-local settings by accident. There, check `git diff -- settings.portable.json` by hand.
+if [ "$(git rev-parse --absolute-git-dir)" = "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)" ]; then
+  python3 scripts/export-settings.py >/dev/null
+  git add settings.portable.json skills-manifest.txt
+else
+  echo "pre-commit: linked worktree, settings export skipped" >&2
+fi
 python3 scripts/check-config.py >/dev/null || { python3 scripts/check-config.py; echo "config-doctor found problems; commit refused" >&2; exit 1; }
 if command -v gitleaks >/dev/null; then
   gitleaks git --pre-commit --staged --no-banner . || { echo "gitleaks found a secret; commit refused" >&2; exit 1; }

@@ -1,17 +1,51 @@
 {
   "schema": 1,
   "about": "Machine-readable source of truth for the orchestration policy. scripts/check-config.py validates agents/*.md, CLAUDE.md and skills against it. Prose lives in skills/shipping-to-merge/.",
-  "allowed_models": ["opus", "sonnet", "haiku"],
+  "allowed_models": [
+    "opus",
+    "sonnet",
+    "haiku"
+  ],
   "default_effort": "medium",
-  "unmanaged_agent_prefixes": ["impeccable-"],
+  "unmanaged_agent_prefixes": [
+    "impeccable-"
+  ],
   "agents": {
-    "haiku-scout": {"model": "haiku", "maxTurns": 12, "role": "read-only lookup"},
-    "haiku-worker": {"model": "haiku", "maxTurns": 30, "role": "small low-risk build (experimental)"},
-    "sonnet-worker": {"model": "sonnet", "maxTurns": 150, "role": "default builder"},
-    "sonnet-fullstack-builder": {"model": "sonnet", "maxTurns": 220, "role": "one coherent fullstack capability"},
-    "sonnet-reviewer": {"model": "sonnet", "maxTurns": 80, "role": "routine review"},
-    "opus-worker": {"model": "opus", "maxTurns": 180, "role": "unsettled judgment / escalation"},
-    "opus-reviewer": {"model": "opus", "maxTurns": 120, "role": "high-risk or unclear review"}
+    "haiku-scout": {
+      "model": "haiku",
+      "maxTurns": 12,
+      "role": "read-only lookup"
+    },
+    "haiku-worker": {
+      "model": "haiku",
+      "maxTurns": 30,
+      "role": "small low-risk build (experimental)"
+    },
+    "sonnet-worker": {
+      "model": "sonnet",
+      "maxTurns": 150,
+      "role": "default builder"
+    },
+    "sonnet-fullstack-builder": {
+      "model": "sonnet",
+      "maxTurns": 220,
+      "role": "one coherent fullstack capability"
+    },
+    "sonnet-reviewer": {
+      "model": "sonnet",
+      "maxTurns": 80,
+      "role": "routine review"
+    },
+    "opus-worker": {
+      "model": "opus",
+      "maxTurns": 180,
+      "role": "unsettled judgment / escalation"
+    },
+    "opus-reviewer": {
+      "model": "opus",
+      "maxTurns": 120,
+      "role": "high-risk or unclear review"
+    }
   },
   "admission_classes": {
     "R0": "reading and editing: immediate, unbounded",
@@ -21,9 +55,25 @@
     "R4": "experiments and benchmarks: isolated, never hold the gate lease",
     "R5": "trusted attestation and deploy: highest priority"
   },
-  "agent_states": ["working", "queued", "testing", "blocked", "review-ready", "integration-ready", "done"],
-  "draft_pr_statuses": ["implementing", "reviewed", "integration-ready", "verifying"],
-  "experiment_timebox_minutes": {"first_observation": 15, "first_quantified_result": 30},
+  "agent_states": [
+    "working",
+    "queued",
+    "testing",
+    "blocked",
+    "review-ready",
+    "integration-ready",
+    "done"
+  ],
+  "draft_pr_statuses": [
+    "implementing",
+    "reviewed",
+    "integration-ready",
+    "verifying"
+  ],
+  "experiment_timebox_minutes": {
+    "first_observation": 15,
+    "first_quantified_result": 30
+  },
   "review_round_budget": 3,
   "managed_docs": [
     "CLAUDE.md",
@@ -33,18 +83,73 @@
     "skills/shipping-to-merge/resolving-conflicts.md"
   ],
   "retired_rules": [
-    {"pattern": "~?75 tool calls", "replacement": "progress/context checkpoint, not a fixed call count"},
-    {"pattern": "nice -n 19 ionice -c 3", "replacement": "gates at normal priority; low priority only as explicit opt-in background"},
-    {"pattern": "at most 3 concurrent", "replacement": "agent concurrency is free; commands bounded by admission classes R0-R5"},
-    {"pattern": "cap at 3", "replacement": "agent concurrency is free; commands bounded by admission classes R0-R5"},
-    {"pattern": "never open (a|the) PR before", "replacement": "draft PRs allowed with an explicit status"},
-    {"pattern": "open the PR only when (it is )?fully green", "replacement": "draft PRs allowed with an explicit status"},
-    {"pattern": "full gate is mandatory pre-PR", "replacement": "builders run scoped checks; the orchestrator runs one authoritative verification after review and integration"},
-    {"pattern": "COMPLETE pre-PR gate", "replacement": "builders never run the authoritative gate"},
-    {"pattern": "FULL verify\\s*(→|->)\\s*CODE REVIEW", "replacement": "review and integration before the authoritative verification"},
-    {"pattern": "serially, repo A fully merged", "replacement": "independent repos may run in parallel, each with its own pipeline"},
-    {"pattern": "1,500 (changed )?lines", "replacement": "one coherent capability per PR, split only at real boundaries"},
-    {"pattern": "split by platform", "replacement": "one coherent capability per PR, split only at real boundaries"},
-    {"pattern": "dispatch a reviewer \\(`opus-reviewer`", "replacement": "the orchestrator dispatches the independent reviewer"}
+    {
+      "pattern": "~?75 tool[- ]calls",
+      "replacement": "progress/context checkpoint, not a fixed call count"
+    },
+    {
+      "pattern": "ionice -c ?3",
+      "replacement": "gates at normal priority; low priority only as explicit opt-in background"
+    },
+    {
+      "pattern": "at most 3 concurrent",
+      "replacement": "agent concurrency is free; commands bounded by admission classes R0-R5"
+    },
+    {
+      "pattern": "cap at 3",
+      "replacement": "agent concurrency is free; commands bounded by admission classes R0-R5"
+    },
+    {
+      "pattern": "never open (a|the) PR before",
+      "replacement": "draft PRs allowed with an explicit status"
+    },
+    {
+      "pattern": "open the PR only when (it is )?fully green",
+      "replacement": "draft PRs allowed with an explicit status"
+    },
+    {
+      "pattern": "full gate is mandatory pre-PR",
+      "replacement": "builders run scoped checks; the orchestrator runs one authoritative verification after review and integration"
+    },
+    {
+      "pattern": "COMPLETE pre-PR gate",
+      "replacement": "builders never run the authoritative gate"
+    },
+    {
+      "pattern": "FULL verify\\s*(→|->)\\s*CODE REVIEW",
+      "replacement": "review and integration before the authoritative verification"
+    },
+    {
+      "pattern": "serially, repo A fully merged",
+      "replacement": "independent repos may run in parallel, each with its own pipeline"
+    },
+    {
+      "pattern": "1,500 (changed )?lines",
+      "replacement": "one coherent capability per PR, split only at real boundaries"
+    },
+    {
+      "pattern": "split by platform",
+      "replacement": "one coherent capability per PR, split only at real boundaries"
+    },
+    {
+      "pattern": "dispatch a reviewer \\(`opus-reviewer`",
+      "replacement": "the orchestrator dispatches the independent reviewer"
+    },
+    {
+      "pattern": "unless the brief (explicitly )?(assigns|says otherwise)",
+      "replacement": "builders never run the authoritative gate; no brief exception"
+    },
+    {
+      "pattern": "re-run the (\\*\\*)?full gate",
+      "replacement": "builders run scoped checks; the orchestrator runs one authoritative verification after review and integration"
+    },
+    {
+      "pattern": "full gate green",
+      "replacement": "builders run scoped checks; the orchestrator runs one authoritative verification after review and integration"
+    },
+    {
+      "pattern": "never squash or rebase-merge unless",
+      "replacement": "merge commit only; a repo mandating squash needs an explicit owner decision first"
+    }
   ]
 }

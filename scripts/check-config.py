@@ -10,7 +10,8 @@ Usage: check-config.py [--root DIR] [--project DIR]
 
 Checks: the policy file itself; agent frontmatter (name == filename, model in allowed_models,
 effort == default_effort, maxTurns int == policy); every policy agent has a file and vice versa;
-references to ~/.claude/... files, sibling skill files and agent types resolve; agent tables in docs
+references to ~/.claude/... files, sibling skill files, agent types and `§ Section` / `file.md § N`
+headings resolve; agent tables in docs
 match the policy; no retired rule (policy "retired_rules") appears in CLAUDE.md, skills or agents.
 Exit 0 = clean, 1 = problems found, 2 = the policy itself is unusable. Stdlib only.
 """
@@ -23,6 +24,8 @@ EXTERNAL_FILES = {"code-reviewer.md", "CLAUDE.md", "AGENTS.md", "SKILL.md", "REA
 HOME_REF = re.compile(r"~/\.claude/([A-Za-z0-9_./*-]+)")
 SIBLING_REF = re.compile(r"`([A-Za-z0-9_-]+\.md)`")
 AGENT_REF = re.compile(r"`((?:haiku|sonnet|opus)-[a-z]+(?:-[a-z]+)*)`")
+SECTION_REF = re.compile(r"(?:`?([A-Za-z0-9_-]+\.md)`?\s+)?§\s*([0-9]+|[A-Za-z][A-Za-z -]*[A-Za-z](?![A-Za-z]|\.[A-Za-z]))")
+HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")
 TABLE_ROW = re.compile(r"^\|\s*`([a-z-]+)`\s*\|\s*(\w+)\s*\|\s*(\d+)\s*\|")
 
 
@@ -149,12 +152,31 @@ class Doctor:
                 for m in AGENT_REF.finditer(ln):
                     if m.group(1) not in pol["agents"]:
                         self.err(where, f"unknown agent type '{m.group(1)}'")
+                for m in SECTION_REF.finditer(ln):
+                    target = f.parent / m.group(1) if m.group(1) else f
+                    if not target.is_file():
+                        self.err(where, f"§ reference to missing file {m.group(1)}")
+                    elif not self.has_section(target, m.group(2)):
+                        self.err(where, f"§ {m.group(2)} has no matching heading in {target.name}")
                 row = TABLE_ROW.match(ln)
                 if row and row.group(1) in pol["agents"]:
                     want = pol["agents"][row.group(1)]
                     if row.group(2) != want["model"] or int(row.group(3)) != want["maxTurns"]:
                         self.err(where, f"table says {row.group(1)} = {row.group(2)}/{row.group(3)}, "
                                         f"policy {want['model']}/{want['maxTurns']}")
+
+    @staticmethod
+    def has_section(path, ref):
+        """`§ 5` matches a heading numbered 5; `§ Words` matches a heading that starts with them."""
+        heads = [m.group(1) for m in map(HEADING.match, path.read_text().splitlines()) if m]
+        if ref.isdigit():
+            return any(re.match(rf"{ref}\.(\s|$)", h) for h in heads)
+        ref = ref.lower()
+        # the captured phrase may run on into prose ("§ Review routing and ..."): accept either prefix
+        for h in (re.sub(r"^[0-9.]+\s*", "", h).lower() for h in heads):
+            if h.startswith(ref) or re.match(re.escape(h) + r"(\s|$)", ref):
+                return True
+        return False
 
     def tracked_tops(self):
         return {p.name for p in self.root.iterdir() if not p.name.startswith(".")}

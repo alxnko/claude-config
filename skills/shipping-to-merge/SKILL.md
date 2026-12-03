@@ -47,7 +47,7 @@ plan capabilities → build in worktrees (parallel) → scoped checks + push (dr
   ```
   `.claude/worktrees/` must be gitignored; add it if not. Confirm `git rev-parse --show-toplevel` and `git branch --show-current` before editing.
 - Implement; after each phase run the fast checks and the scoped tests for that area, then commit (Conventional Commits, never `--no-verify`).
-- **Builders never run the authoritative gate.** Expensive commands go through the repo's admission tool when it has one (see `delegating-to-subagents.md` § Admission). A builder that is queued keeps working on other parts and reports its queue id; it never sits blocked.
+- **Builders never run the authoritative gate.** Expensive commands go through the repo's admission tool when it has one (see `delegating-to-subagents.md` § Agent concurrency vs command concurrency). A builder that is queued keeps working on other parts and reports its queue id; it never sits blocked.
 - **Blast-radius proof (behaviour changes):** name the ONE assumption that makes the change safe ("no other caller passes NULL here"), verify it with the cheapest executable check, and report its output — or report the uncertainty. A brief's claims about existing code are hypotheses.
 - Runtime changes (UI, endpoint, CLI) need behavioural verification: run it and observe, or say explicitly that it was not run.
 
@@ -62,7 +62,7 @@ The orchestrator dispatches the reviewer — never the builder, never the builde
 - **Fill the skill's template** (`code-reviewer.md` in that skill) — `{DESCRIPTION}`, `{PLAN_OR_REQUIREMENTS}` (the governing text pasted, not a path), `{BASE_SHA}`, `{HEAD_SHA}` — and add: *"Trace what this change breaks elsewhere — list every existing read/write path that depends on what it altered"* and *"if the PLAN or SPEC itself is wrong, say so"*. A diff that is internally clean but fails a governing requirement is a FAIL.
 - **No threat lists.** Enumerating your suspected risks narrows the reviewer to them. Anchor in requirements; targeted probes only after an open-ended pass.
 - **A finding is a claim.** Verify each against the committed file before acting; equally, never dismiss one because tests pass — sequential tests pass while a race ships.
-- **Review-round budget:** default 3 rounds per PR; extend only while Critical/Important findings stay open. Budget spent with Important/Critical open → blocked and escalated, never approved. A reviewer that timed out or did not see the current HEAD → review incomplete, not approval. Preserve unresolved findings across pushes; a push never resolves a finding by itself. Re-review only the delta (plus, for high-risk changes, the invariant it touches across the combined diff).
+- **Review-round budget:** default 3 rounds per PR; extend only while Critical/Important findings stay open. Budget spent with Important/Critical open → blocked and escalated, never approved. A reviewer that timed out or did not see the current HEAD → review incomplete, not approval. Only nonblocking Minor suggestions left → record them as a follow-up list and stop reviewing, unless repo policy requires otherwise. Preserve unresolved findings across pushes; a push never resolves a finding by itself. Re-review only the delta (plus, for high-risk changes, the invariant it touches across the combined diff).
 - Fixes go back to a builder (fresh agent with a precise handoff unless the previous one is still small); set the PR status to `reviewed` once the current HEAD has a clean verdict.
 
 ### 5. Integration — make the candidate
@@ -91,8 +91,9 @@ All must be true, each checked with output, not memory:
 - [ ] Repo invariants hold (e.g. a single migration head).
 
 ```bash
-gh pr merge <n> --merge --match-head-commit <verified-sha>   # merge commit; never squash or rebase-merge unless the repo mandates it
+gh pr merge <n> --merge --match-head-commit <verified-sha>
 ```
+**Merge commit only. Never squash, never rebase-merge.** If a repository mandates squash or rebase merges, STOP and get an explicit owner decision before merging: those modes rewrite the branch's commits and defeat the backup-branch loss check in `resolving-conflicts.md`.
 Never weaken branch protection or approvals to get past a refusal — re-verify instead. After merge, confirm the merged content (`git diff` of the merge) is what was verified. If the repo deploys on merge, observe the deployed version/revision and a health signal before calling it shipped. Deploy/promotion beyond what the repo does on merge is NOT covered by this skill.
 
 ### 8. Acceptance evidence
@@ -106,7 +107,9 @@ root=$(git -C <main-checkout> rev-parse --show-toplevel)   # from the MAIN check
 git -C "$root" worktree remove "$root/.claude/worktrees/<branch>" --force
 rm -rf "$root/.claude/worktrees/<branch>"; git -C "$root" worktree prune
 git -C "$root" branch -d <branch>
+test -d "$root/.claude/worktrees/<branch>" && echo STILL-THERE || echo removed   # confirm the folder is gone
 ```
+Delete `backup/<branch>` too if you made one during conflict resolution.
 **Redundancy is proven by content, never by ancestry or line counts:** before deleting a branch or worktree that was not merged as-is, show that its added lines/functionality survive on the default branch (or were deliberately superseded), and that the worktree has no uncommitted work or running process. Keep refs until the replacement merges.
 
 ## Supervising PRs and CI

@@ -180,5 +180,61 @@ class TestProjectDrift(Base):
         self.assertIn("no .claude/agents directory", p.stdout)
 
 
+class TestSectionRefs(Base):
+    def test_section_ref_resolves(self):
+        self.write("skills/demo/other.md", "# Other\n## 5. Integration\n## Review routing\n")
+        self.write("skills/demo/SKILL.md", "See `other.md` § Review routing and other.md § 5.\n")
+        self.assertEqual(self.run_doctor().returncode, 0, self.run_doctor().stdout)
+
+    def test_missing_named_section(self):
+        self.write("skills/demo/SKILL.md", "## Intro\nSee `other.md` § Admission.\n")
+        self.assertProblem(self.run_doctor(), "§ Admission has no matching heading in other.md")
+
+    def test_missing_numbered_section_same_file(self):
+        self.write("skills/demo/SKILL.md", "## 1. Plan\nSee § 7.\n")
+        self.assertProblem(self.run_doctor(), "§ 7 has no matching heading in SKILL.md")
+
+
+# Real retired_rules against the real pre-modernization wording (commit 01bf1ed).
+OLD = "01bf1ed"
+OLD_HITS = [
+    ("CLAUDE.md", 24, "75 tool"), ("CLAUDE.md", 24, "split by platform"),
+    ("skills/shipping-to-merge/SKILL.md", 25, "FULL verify"),
+    ("skills/shipping-to-merge/SKILL.md", 47, "open the PR only when"),
+    ("skills/shipping-to-merge/SKILL.md", 53, "re-run the"),
+    ("skills/shipping-to-merge/SKILL.md", 157, "full gate is mandatory"),
+    ("skills/shipping-to-merge/SKILL.md", 169, "re-run the"),
+    ("skills/shipping-to-merge/SKILL.md", 178, "cap at 3"),
+    ("skills/shipping-to-merge/SKILL.md", 190, "full gate green"),
+    ("skills/shipping-to-merge/resolving-conflicts.md", 47, "re-run the"),
+    ("skills/shipping-to-merge/delegating-to-subagents.md", 8, "COMPLETE pre-PR gate"),
+    ("skills/shipping-to-merge/delegating-to-subagents.md", 12, "dispatch a reviewer"),
+    ("skills/shipping-to-merge/delegating-to-subagents.md", 13, "ionice"),
+    ("skills/shipping-to-merge/delegating-to-subagents.md", 46, "at most 3 concurrent"),
+    ("skills/shipping-to-merge/delegating-to-subagents.md", 62, "1,500"),
+    ("skills/shipping-to-merge/delegating-to-subagents.md", 65, "75 tool"),
+    ("agents/sonnet-worker.md", 14, "ionice"), ("agents/sonnet-worker.md", 18, "75 tool"),
+    ("agents/sonnet-worker.md", 19, "unless the brief"), ("agents/haiku-worker.md", 14, "ionice"),
+    ("agents/opus-worker.md", 17, "75 tool"), ("agents/opus-worker.md", 18, "unless the brief"),
+]
+
+
+class TestRealOldWording(Base):
+    def test_policy_denylist_catches_old_files(self):
+        files = sorted({f for f, _, _ in OLD_HITS} | {"README.md"})
+        for f in files:
+            g = subprocess.run(["git", "-C", str(REPO), "show", f"{OLD}:{f}"], capture_output=True, text=True)
+            if g.returncode:
+                self.skipTest(f"commit {OLD} not available: {g.stderr.strip()}")
+            self.write(f, g.stdout)
+        self.write("orchestration-policy.json", (REPO / "orchestration-policy.json").read_text())
+        out = self.run_doctor().stdout
+        for f, n, text in OLD_HITS:
+            hits = [ln for ln in out.splitlines() if ln.startswith(f"ERROR {f}:{n}: retired rule")]
+            self.assertTrue(hits, f"no retired-rule hit at {f}:{n} ({text})\n{out}")
+            line = (self.root / f).read_text().splitlines()[n - 1]
+            self.assertIn(text.lower(), line.lower(), f"{f}:{n} is not the expected old line")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -75,6 +75,8 @@ installer preserves them on every later run.
 - `scripts/export-settings.py` reads the live settings read-only and writes `settings.portable.json` and `skills-manifest.txt` into the repo the script lives in. `autoMode` is **hand-curated** in `settings.portable.json` (generic rules only, no org, host, repo or path names) and is never taken from the live file. Hooks listed in `EXCLUDED_HOOKS` (in the script, each with a reason) are left out of the export.
 - Tests: `python3 -m unittest discover -s scripts/tests -v` (temporary HOME, never the live settings).
 - Doctor: `python3 scripts/check-config.py` (exit 0 = consistent). The pre-commit hook runs it.
+- **The pre-commit hook re-exports your LIVE settings** into `settings.portable.json` and stages it on every commit from the main checkout, so any local hook or env change rides along. Review `git diff --cached -- settings.portable.json` before each commit. In a linked worktree (`git worktree add`) the hook skips the export; check `git diff origin/main -- settings.portable.json` before pushing a branch.
+- **Project copies override these agents.** A repo's tracked `.claude/agents/<name>.md` replaces the personal file of the same name in sessions started there. After changing agents here, run `python3 ~/.claude/scripts/check-config.py --project <repo>` for each such repo; it reports drift and never overwrites (mark intentional differences with `# config-doctor: allow-diff`).
 
 Text removed from `settings.portable.json` stays in git history; this repo is public, so treat anything once committed as published.
 
