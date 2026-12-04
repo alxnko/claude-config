@@ -4,7 +4,7 @@ description: Cheap read-only lookup/extraction agent (Haiku, medium effort). Use
 model: haiku
 effort: medium
 tools: Read, Grep, Glob, Bash
-maxTurns: 12
+maxTurns: 200
 omitClaudeMd: true
 ---
 

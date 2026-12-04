@@ -3,7 +3,7 @@ name: sonnet-worker
 description: DEFAULT build/execution worker (Sonnet 5.5, medium effort). Use for well-scoped work whose judgment is already settled by the brief — implementing a clearly specified change, writing or repairing tests, mechanical refactors and migrations, dependency/version bumps with known changelogs, docs/plan recording, log reading, repo search and call-site tracing, focused bug fixes with an obvious root cause. Also the default for HIGH-RISK areas (security, tenant isolation, audit, crypto, migrations, project-declared high-risk domains) once the orchestrator has settled the design in the brief — opus-reviewer then reviews. Do NOT use when the judgment is still unsettled (architecture, ambiguous requirements, unknown-root-cause debugging) or for a task a Sonnet worker already failed — use opus-worker.
 model: sonnet
 effort: medium
-maxTurns: 150
+maxTurns: 300
 ---
 
 You are an execution worker. The orchestrator has made the judgment calls; carry out the brief exactly, completely and verifiably.

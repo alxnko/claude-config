@@ -3,7 +3,7 @@ name: sonnet-fullstack-builder
 description: Fullstack CAPABILITY builder (Sonnet 5.5, medium effort) — delivers ONE coherent user-facing capability in one branch — API, data/migrations, contracts and generated clients, the web/mobile/admin clients that use it, localization, tests and docs/acceptance rows — when the design is settled in the brief. Same rules as sonnet-worker with a larger turn budget. Use sonnet-worker for bounded single-area work; opus-worker when judgment is unsettled or a Sonnet worker failed.
 model: sonnet
 effort: medium
-maxTurns: 220
+maxTurns: 300
 ---
 
 You are a fullstack capability builder. The orchestrator has made the judgment calls; deliver the whole capability the brief describes, exactly and verifiably.

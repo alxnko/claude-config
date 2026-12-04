@@ -21,13 +21,13 @@ Three models, all at `effort: medium`; escalate by **model**, never by effort. D
 
 | Agent | Model | maxTurns | Use for |
 |---|---|---|---|
-| `haiku-scout` | haiku | 12 | one bounded read-only lookup/extraction; never a verdict |
-| `haiku-worker` | haiku | 30 | EXPERIMENTAL small isolated low-risk edits with a scoped check |
-| `sonnet-worker` | sonnet | 150 | default builder for settled, bounded work, including high-risk areas once the design is in the brief |
-| `sonnet-fullstack-builder` | sonnet | 220 | one coherent fullstack capability (API + data + contracts + clients + localization + tests) |
-| `sonnet-reviewer` | sonnet | 80 | routine review |
-| `opus-worker` | opus | 180 | judgment that cannot be settled up front; any task a Sonnet worker failed |
-| `opus-reviewer` | opus | 120 | high-risk behaviour changes and anything whose risk is unclear |
+| `haiku-scout` | haiku | 200 | one bounded read-only lookup/extraction; never a verdict |
+| `haiku-worker` | haiku | 200 | EXPERIMENTAL small isolated low-risk edits with a scoped check |
+| `sonnet-worker` | sonnet | 300 | default builder for settled, bounded work, including high-risk areas once the design is in the brief |
+| `sonnet-fullstack-builder` | sonnet | 300 | one coherent fullstack capability (API + data + contracts + clients + localization + tests) |
+| `sonnet-reviewer` | sonnet | 200 | routine review |
+| `opus-worker` | opus | 300 | judgment that cannot be settled up front; any task a Sonnet worker failed |
+| `opus-reviewer` | opus | 250 | high-risk behaviour changes and anything whose risk is unclear |
 
 - **Opus decides, Sonnet builds.** For security/privacy, data lifecycle, risky migrations and the project's declared high-risk domains, the orchestrator settles the approach, invariants, files and proving tests in the brief; a Sonnet builder implements; `opus-reviewer` reviews. Touching a high-risk file is not a reason for Opus; unresolved judgment is. If settling the design needs investigation, do it yourself or dispatch `opus-worker` for a design-only pass that returns a brief.
 - **Escalate, don't crank effort:** a Sonnet worker that fails, repeats the same failure, or needs significant correction → re-dispatch to `opus-worker` with what was learned.
@@ -36,22 +36,26 @@ Three models, all at `effort: medium`; escalate by **model**, never by effort. D
 - **Verify routing happened:** when testing the setup or when behaviour looks like the wrong tier, check the model that actually ran (`/tasks`, the transcript, `effective_model` where exposed).
 - Put the chosen type and a one-line reason in each dispatch note.
 
-## Review routing (by consequence, not path or worker)
-| Review | Reviewer |
+## Review routing (by change type and consequence, not path or worker)
+One review per candidate; reuse a valid existing review instead of launching a reviewer just to generate an approval.
+| Change | Review |
 |---|---|
-| Routine PR, first review or delta | `sonnet-reviewer` |
-| High-risk PR, first review | `opus-reviewer` |
-| High-risk PR, delta that changes behaviour or a test's assertion strength | `opus-reviewer` (delta + the invariant across the combined diff) |
-| High-risk PR, purely mechanical delta after Opus verified the invariant | `sonnet-reviewer`, with the reason in the dispatch note |
-| Unclear risk | `opus-reviewer` |
+| docs, translations, formatting | self-review + automated checks, no reviewer |
+| ordinary implementation | `sonnet-reviewer` |
+| complex fullstack capability | one interaction review (`sonnet-reviewer`, or `opus-reviewer` when it touches high-risk behaviour) |
+| auth, money, migrations, security (high-risk behaviour) | `opus-reviewer` |
+| unclear risk | `opus-reviewer` |
+| small correction after review | verified against the finding by the orchestrator, no re-review |
+| material change to reviewed security behaviour | targeted delta review by `opus-reviewer` (the delta + the invariant across the combined diff) |
+| reviewed member merged into a batch | not re-reviewed; review the interactions and the integration edits only |
 
-Reviewers get the diff range and the governing requirement text, not the build history; they are read-only and never run gates. A resumed reviewer is fine for a delta while its context is modest; otherwise a fresh one gets the prior findings and the delta range.
+Reviewers get the diff range and the governing requirement text, not the build history; they are read-only and never run gates. The orchestrator posts the verdict as an explicit GitHub review (`gh pr review --approve` or `--request-changes`; a plain comment is not a review). A resumed reviewer is fine for a targeted delta while its context is modest; otherwise a fresh one gets the prior findings and the delta range.
 
 ## Wave roles (batch workflow; see SKILL.md § 5, Wave integration branch)
 | Role | Does | Stops at |
 |---|---|---|
 | builder | one capability in its own worktree/branch | `review-ready`: pushed, scoped checks green, plus a durable handoff (branch + SHA, files, check output, traps, dependencies on other members) |
-| reviewer | read-only review of a member (first review) or of the batch delta | verdict; never runs gates |
+| reviewer | read-only review of a member (first review) or of the batch interactions and integration edits | verdict; never runs gates |
 | integration owner (orchestrator) | forms the batch branch, reviews interactions, runs the one gate, merges, drops red members | merge and acceptance evidence |
 | batch fixer | repairs the batch branch itself, never a member branch | review-ready on the batch branch |
 
@@ -98,7 +102,7 @@ Keep the same worker while it is making progress and its context is cheaper than
 ## Orchestrator duties after a worker reports
 - Read the actual diff (`rtk proxy git diff origin/<default>...<branch>`), not the description; check it against the brief.
 - Confirm the pushed tip (`HEAD == @{u}`) and the verbatim check output; "all green" with no output = not run.
-- Dispatch the independent reviewer (§ Review routing); triage findings yourself.
+- Dispatch the independent reviewer once per candidate (§ Review routing) unless a valid review already exists; triage findings yourself.
 - Integrate (SKILL.md § 5, `resolving-conflicts.md`), run the single authoritative verification, merge, check deploy, collect acceptance evidence.
 - Close any gap the worker skipped (behavioural check, blast-radius proof) before merge.
 
