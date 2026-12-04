@@ -75,6 +75,19 @@
     "first_quantified_result": 30
   },
   "review_round_budget": 3,
+  "wave_batching": {
+    "builder_stop_state": "review-ready",
+    "review_ready_means": "pushed and scoped checks green",
+    "batch_unit": "one capability family",
+    "one_interaction_review": true,
+    "one_gate": true,
+    "fixers_edit_batch_branch": true,
+    "drop_red_member_rule": true,
+    "preserve_member_refs_until_merge": true,
+    "delta_review_required_when": ["conflict resolutions", "changed high-risk behaviour"],
+    "mentioned_in": {"CLAUDE.md": "Wave batches", "skills/shipping-to-merge/SKILL.md": "Wave integration branch", "skills/shipping-to-merge/delegating-to-subagents.md": "batch fixer"},
+    "dropped_member_requires": ["dependency reconciliation", "verification of the resulting tree", "continued tracking to completion"]
+  },
   "managed_docs": [
     "CLAUDE.md",
     "README.md",
@@ -83,6 +96,14 @@
     "skills/shipping-to-merge/resolving-conflicts.md"
   ],
   "retired_rules": [
+    {
+      "pattern": "(each|every) (pr|branch) (is|must be|always) (gated|verified) (separately|individually)",
+      "replacement": "a wave batch branch is one unit: one interaction review, one gate, one merge"
+    },
+    {
+      "pattern": "never (merge|combine|batch) (branches|prs) (into|before)",
+      "replacement": "ready, compatible branches of one capability family go into one wave batch branch"
+    },
     {
       "pattern": "~?75 tool[- ]calls",
       "replacement": "progress/context checkpoint, not a fixed call count"

@@ -11,7 +11,7 @@ Usage: check-config.py [--root DIR] [--project DIR]
 Checks: the policy file itself; agent frontmatter (name == filename, model in allowed_models,
 effort == default_effort, maxTurns int == policy); every policy agent has a file and vice versa;
 references to ~/.claude/... files, sibling skill files, agent types and `§ Section` / `file.md § N`
-headings resolve; agent tables in docs
+headings resolve; the optional `wave_batching` policy (shape + docs that must mention it); agent tables in docs
 match the policy; no retired rule (policy "retired_rules") appears in CLAUDE.md, skills or agents.
 Exit 0 = clean, 1 = problems found, 2 = the policy itself is unusable. Stdlib only.
 """
@@ -85,7 +85,33 @@ class Doctor:
         for d in pol["managed_docs"]:
             if not (self.root / d).is_file():
                 self.err(p.name, f"managed doc '{d}' does not exist")
+        self.check_wave(pol, p.name)
         return pol
+
+    def check_wave(self, pol, where):
+        """Optional `wave_batching` policy: shape, and every named doc still mentions the rule."""
+        w = pol.get("wave_batching")
+        if w is None:
+            return
+        if not isinstance(w, dict):
+            return self.err(where, "'wave_batching' must be an object")
+        for k in ("builder_stop_state", "review_ready_means", "batch_unit"):
+            if not isinstance(w.get(k), str) or not w[k]:
+                self.err(where, f"wave_batching.{k} must be a non-empty string")
+        for k in ("one_interaction_review", "one_gate", "fixers_edit_batch_branch", "drop_red_member_rule",
+                  "preserve_member_refs_until_merge"):
+            if w.get(k) is not True:
+                self.err(where, f"wave_batching.{k} must be true")
+        for k in ("delta_review_required_when", "dropped_member_requires"):
+            v = w.get(k)
+            if not isinstance(v, list) or not v or not all(isinstance(x, str) and x for x in v):
+                self.err(where, f"wave_batching.{k} must be a non-empty list of strings")
+        if w.get("builder_stop_state") not in pol.get("agent_states", [w.get("builder_stop_state")]):
+            self.err(where, f"wave_batching.builder_stop_state '{w.get('builder_stop_state')}' is not an agent state")
+        for doc, marker in (w.get("mentioned_in") or {}).items():
+            f = self.root / doc
+            if not f.is_file() or marker.lower() not in f.read_text().lower():
+                self.err(where, f"{doc} must mention '{marker}' (wave_batching.mentioned_in)")
 
     def managed_agents(self, pol):
         return sorted(f for f in (self.root / "agents").glob("*.md")

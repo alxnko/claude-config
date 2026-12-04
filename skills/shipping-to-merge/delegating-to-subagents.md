@@ -47,6 +47,18 @@ Three models, all at `effort: medium`; escalate by **model**, never by effort. D
 
 Reviewers get the diff range and the governing requirement text, not the build history; they are read-only and never run gates. A resumed reviewer is fine for a delta while its context is modest; otherwise a fresh one gets the prior findings and the delta range.
 
+## Wave roles (batch workflow; see SKILL.md § 5, Wave integration branch)
+| Role | Does | Stops at |
+|---|---|---|
+| builder | one capability in its own worktree/branch | `review-ready`: pushed, scoped checks green, plus a durable handoff (branch + SHA, files, check output, traps, dependencies on other members) |
+| reviewer | read-only review of a member (first review) or of the batch delta | verdict; never runs gates |
+| integration owner (orchestrator) | forms the batch branch, reviews interactions, runs the one gate, merges, drops red members | merge and acceptance evidence |
+| batch fixer | repairs the batch branch itself, never a member branch | review-ready on the batch branch |
+
+- A builder never waits for siblings or the gate: `review-ready` is its done state. Its handoff lives in the pushed branch/PR body, not in its chat.
+- A batch fixer gets the batch tip SHA, the failing evidence (verbatim) and the exact file scope. **Two fixers never share files**; overlapping fixes are serialized.
+- Member branches and `backup/<member>` refs stay until the batch is merged and verified.
+
 ## Agent concurrency vs command concurrency
 Agents and commands are different resources. **Many agents may read, edit and review at once**; what overloads a machine is expensive commands. Bound commands, not agents:
 
