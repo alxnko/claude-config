@@ -1,8 +1,8 @@
 {
   "cleanupPeriodDays": 36500,
   "env": {
-    "ENABLE_TOOL_SEARCH": "auto",
-    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
+    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
+    "ENABLE_TOOL_SEARCH": "true"
   },
   "model": "opus",
   "availableModels": [
@@ -17,7 +17,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'"
+            "command": "$HOME/.claude/hooks/prune-scratchpads.sh",
+            "timeout": 30,
+            "statusMessage": "Pruning stale scratchpads..."
           }
         ]
       },
@@ -25,9 +27,47 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/prune-scratchpads.sh",
-            "timeout": 30,
-            "statusMessage": "Pruning stale scratchpads..."
+            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rtk hook claude"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.local/share/caveman-blocks/bin/caveman-blocks hook --harness claude",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/usr/bin/node' '$HOME/.local/bin/caveman' shrink-hook",
+            "timeout": 30
           }
         ]
       }
@@ -37,34 +77,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'"
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'"
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "'$HOME/.local/bin/caveman' shrink-hook"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "rtk hook claude"
+            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
           }
         ]
       }
@@ -74,7 +88,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'"
+            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
           }
         ]
       }
@@ -84,7 +99,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'"
+            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
           }
         ]
       }
@@ -94,7 +110,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'"
+            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
           }
         ]
       }
@@ -104,7 +121,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'"
+            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
           }
         ]
       }
@@ -114,7 +132,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'"
+            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
           }
         ]
       }
@@ -124,7 +143,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'"
+            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
           }
         ]
       }
@@ -134,7 +154,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'"
+            "command": "'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter '$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
           }
         ]
       }
@@ -165,15 +186,14 @@
       }
     }
   },
-  "effortLevel": "medium",
   "modelSettings": {
-    "claude-opus-5": {
+    "claude-opus-5-6": {
       "effortLevel": "medium"
     },
-    "claude-fable-5-1": {
+    "claude-sonnet-5-6": {
       "effortLevel": "medium"
     },
-    "claude-opus-5-5": {
+    "claude-haiku-5-5": {
       "effortLevel": "medium"
     }
   },
@@ -187,11 +207,14 @@
     ],
     "environment": [
       "### Org-wide",
-      "**Internal sharing / snippet hosting**: None configured \u2014 treat public paste/gist services as outside the trust boundary",
-      "**Sensitive remote targets**: any namespace, host, or container whose name carries `prod` or `production` as a whole word or name segment (hyphen/underscore/dot-delimited \u2014 e.g. matches `prod-db`, not `producer`)",
+      "**Internal sharing / snippet hosting**: None configured — treat public paste/gist services as outside the trust boundary",
+      "**Sensitive remote targets**: any namespace, host, or container whose name carries `prod` or `production` as a whole word or name segment (hyphen/underscore/dot-delimited — e.g. matches `prod-db`, not `producer`)",
       "**Protected IaC scopes**: IAM, RBAC, networking, quota, and node-pool resources; anything whose name or tag carries `prod` or `production` as a whole word or name segment",
       "### User-specific",
       "**Primary use of Claude Code**: software development"
     ]
-  }
+  },
+  "claudeMdExcludes": [
+    "/home/*/AGENTS.md"
+  ]
 }
