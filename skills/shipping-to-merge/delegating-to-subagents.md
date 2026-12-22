@@ -14,7 +14,7 @@ Copy these into the prompt; an omitted requirement is a skipped gate.
 6. **Git:** Conventional Commits, never `--no-verify`; commit after each green phase; push; prove `HEAD == @{u}`; draft PR with a `Status:` line if the brief asks for one; never merge; never review its own work; never dispatch reviewers or builders (one-shot `haiku-scout` lookups only).
 7. **Private scratch:** temp files (PR body, commit message) under a per-branch scratch subdirectory, never a shared name; publish with `&&` after the write succeeds.
 8. **States and queue ids:** report `working / queued / testing / blocked / review-ready` honestly; when an expensive command is queued, give its queue id and keep working on other parts — never sit in a blocking wait.
-9. **Report (evidence only):** branch, `HEAD` and `@{u}`, files, verbatim check output, blast-radius proof, deviations, unresolved items, final state. No narrative.
+9. **Report (evidence only):** branch, `HEAD` and `@{u}`, files, check commands, exit codes and verbatim verdict or first failure lines (retain required logs), blast-radius proof, deviations, unresolved items, final state. No narrative.
 
 ## Model routing — route by judgment, not size
 Three models, all at `effort: medium`; escalate by **model**, never by effort. Dispatch by `subagent_type` (it carries model, effort and `maxTurns`); never a bare `model:` override, which cannot set effort and bypasses routing.
@@ -64,7 +64,7 @@ Agents and commands are different resources. **Many agents may read, edit and re
 - **Priorities:** the authoritative gate runs at normal priority. Low CPU/IO priority (`nice`/`ionice`) is an explicit opt-in for background work that must not disturb an interactive desktop; never apply it to gates or to anything on the critical path, where it causes starvation and false timeouts.
 - **Agent states** (report and track them): `working`, `queued`, `testing`, `blocked`, `review-ready`, `integration-ready`, `done`.
 - **Parallelise only independent work:** never two agents on the same files; shared append-only surfaces are fine with the block-append rule and integration-time union.
-- A failure with no assertion failure under heavy load is contention: re-run that test, never loosen it.
+- Check for resource contention before retrying once. Keep both results and never loosen the test.
 - Never search the whole filesystem; search the repo (and caches with a depth limit).
 
 ## Experiments (class R4)
@@ -85,7 +85,7 @@ Keep the same worker while it is making progress and its context is cheaper than
 
 ## Orchestrator duties after a worker reports
 - Read the actual diff (`rtk proxy git diff origin/<default>...<branch>`), not the description; check it against the brief.
-- Confirm the pushed tip (`HEAD == @{u}`) and the verbatim check output; "all green" with no output = not run.
+- Confirm the pushed tip (`HEAD == @{u}`) and the check commands, exit codes and verbatim verdict or first failure lines (retain required logs); "all green" with no output = not run.
 - Dispatch the independent reviewer (§ Review routing); triage findings yourself.
 - Integrate (SKILL.md § 5, `resolving-conflicts.md`), run the single authoritative verification, merge, check deploy, collect acceptance evidence.
 - Close any gap the worker skipped (behavioural check, blast-radius proof) before merge.

@@ -78,7 +78,7 @@ Integration is where parallel work becomes one tree. The orchestrator owns it (o
 ### 6. Authoritative verification of the exact candidate
 - Run the repository's authoritative verification once, on the exact integrated SHA/tree, under the repo's own policy (hosted CI, local gate through its admission/lease, or a trusted evidence system). The orchestrator runs it at **normal priority**; it is the reserved R3 job. No duplicate pre-entry gate on an identical tree.
 - Record `<verified-sha>` and the verbatim verdict lines. Set PR status `verifying`, then report the result.
-- **On red:** read the actual failure. A failure with no assertion failure under load is contention — re-run that test, never loosen it. For a failed batch, find the failing member by gating **subsets with interaction checks** (members that touch the same surface are tested together), not by assuming monotonic bisection.
+- **On red:** read the actual failure. Retry once when evidence suggests contention. Keep both results and never loosen the test. For a failed batch, find the failing member by gating **subsets with interaction checks** (members that touch the same surface are tested together), not by assuming monotonic bisection.
 - Any commit after verification invalidates it unless the repo's policy classifies that commit as non-executable (prose docs nothing reads). `CLAUDE.md`/`AGENTS.md`, generated specs, CI files and anything a test parses are executable.
 
 ### 7. Merge + deploy check

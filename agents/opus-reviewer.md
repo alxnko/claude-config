@@ -1,6 +1,6 @@
 ---
 name: opus-reviewer
-description: Read-only code reviewer (Opus 5.5, medium effort) for HIGH-RISK BEHAVIOR changes (chosen by the change's consequence, not its path) — security, auth/RBAC, tenant isolation, audit logs, crypto/trust material, data retention/erasure/PII, database migrations, cross-cutting refactors, the project's own declared high-risk domains, any change governed by a spec/ADR invariant, and ANY change whose risk classification is unclear. Also the final review of integration edits that change behaviour in those areas.
+description: Read-only review of high-risk behavior, integration changes to it, unclear risk, or spec and ADR invariants. Includes security, privacy, data lifecycle, migrations, cross-cutting refactors and project-defined risks.
 model: opus
 effort: medium
 tools: Read, Grep, Glob, Bash

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Configuration doctor: checks that agents, CLAUDE.md and skills agree with orchestration-policy.json.
 
-Usage: check-config.py [--root DIR] [--project DIR]
+Usage: check-config.py [--root DIR] [--project DIR [--routing-only]]
 
 --root     the config repo to check (default: the repo this script lives in, i.e. ~/.claude)
 --project  also compare DIR/.claude/agents/*.md with the personal agents and REPORT drift
@@ -182,6 +182,30 @@ class Doctor:
         return {p.name for p in self.root.iterdir() if not p.name.startswith(".")}
 
     # -- project drift --------------------------------------------------------------------------
+    def check_routing(self, pol, project):
+        """Require the shared roster. Project prose and positive turn limits may differ."""
+        pdir = pathlib.Path(project).resolve() / ".claude" / "agents"
+        for name in pol["agents"]:
+            mine = self.root / "agents" / (name + ".md")
+            f = pdir / mine.name
+            if not f.is_file():
+                self.err(f, "missing project agent")
+                continue
+            if not mine.is_file():
+                continue  # check_agents already reports the missing personal agent
+            expected = frontmatter(mine.read_text()) or {}
+            actual = frontmatter(f.read_text()) or {}
+            for key in ("name", "model", "effort", "tools", "disallowedTools", "permissionMode"):
+                if actual.get(key) != expected.get(key):
+                    self.err(f, f"routing mismatch: {key}")
+            desc = expected.get("description", "")
+            local = actual.get("description", "")
+            if local != desc and not local.startswith(desc + " "):
+                self.err(f, "routing mismatch: description (append project exceptions)")
+            if not re.fullmatch(r"[1-9][0-9]*", actual.get("maxTurns", "")):
+                self.err(f, "expected a positive maxTurns")
+        self.notes.append(f"checked shared routing for {len(pol['agents'])} roles in {project}")
+
     def check_project(self, pol, project):
         pdir = pathlib.Path(project).resolve() / ".claude" / "agents"
         if not pdir.is_dir():
@@ -213,7 +237,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", default=str(pathlib.Path(__file__).resolve().parents[1]))
     ap.add_argument("--project")
+    ap.add_argument("--routing-only", action="store_true",
+                    help="require all shared roles and compare routing, allowing project prose and turn limits")
     a = ap.parse_args(argv)
+    if a.routing_only and not a.project:
+        ap.error("--routing-only requires --project")
     d = Doctor(a.root)
     pol = d.load_policy()
     if pol is None:
@@ -222,7 +250,9 @@ def main(argv=None):
     agents = d.check_agents(pol)
     files = d.scan_files(pol, agents)
     d.check_text(pol, files)
-    if a.project:
+    if a.routing_only:
+        d.check_routing(pol, a.project)
+    elif a.project:
         d.check_project(pol, a.project)
     for n in d.notes:
         print(f"note  {n}")

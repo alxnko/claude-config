@@ -146,6 +146,26 @@ class TestProjectDrift(Base):
         super().setUp()
         self.proj = self.tmp / "proj"
 
+    def test_shared_routing(self):
+        def check():
+            return self.run_doctor("--project", str(self.proj), "--routing-only")
+
+        self.assertProblem(check(), "missing project agent")
+        self.write(".claude/agents/opus-reviewer.md", agent("opus-reviewer", model="opus"), root=self.proj)
+        path = ".claude/agents/sonnet-worker.md"
+        self.write(path, agent("sonnet-worker", turns=300, desc="Does things Local exception.",
+                               body="Local handoff."), root=self.proj)
+        result = check()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        for key, value in [("model", "opus"), ("effort", "high"), ("description", "stale"),
+                           ("maxTurns", "0"), ("tools", "Bash"), ("permissionMode", "plan")]:
+            with self.subTest(key=key):
+                lines = agent("sonnet-worker", body="# config-doctor: allow-diff").splitlines()
+                lines = [line for line in lines if not line.startswith(key + ":")]
+                lines.insert(2, f"{key}: {value}")
+                self.write(path, "\n".join(lines), root=self.proj)
+                self.assertProblem(check(), key)
+
     def test_in_sync(self):
         self.write(".claude/agents/sonnet-worker.md", agent("sonnet-worker"), root=self.proj)
         p = self.run_doctor("--project", str(self.proj))
@@ -238,3 +258,4 @@ class TestRealOldWording(Base):
 
 if __name__ == "__main__":
     unittest.main()
+

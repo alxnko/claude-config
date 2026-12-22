@@ -10,7 +10,7 @@ never be committed.
 
 | Path | What |
 |---|---|
-| `CLAUDE.md`, `RTK.md` | Global instructions loaded in every project |
+| `CLAUDE.md`, `RTK.md` | Global instructions and on-demand RTK diagnostics |
 | `agents/` | `sonnet-worker`, `sonnet-fullstack-builder`, `opus-worker`, `sonnet-reviewer`, `opus-reviewer`, `haiku-scout`, `haiku-worker` (all medium effort) |
 | `orchestration-policy.json` | Machine-readable orchestration policy: allowed models, effort, per-agent `maxTurns`, admission classes, retired rules |
 | `skills/shipping-to-merge/`, `skills/graphify/` | My own skills |
@@ -25,6 +25,72 @@ never be committed.
 **Never committed, by design:** `settings.json` (it holds tokens), `.credentials.json`,
 `.claude.json`, `projects/` (transcripts and per-project memory), `history.jsonl`,
 `plugins/` (downloaded), and every cache or backup.
+
+## Claude Code 5.6 rollout
+
+Use Claude Code 2.1.354 or newer. Run `claude update`, then `claude --version`.
+Start a fresh session. Use `/model` to confirm Opus 5.6 and medium effort,
+`/memory` to inspect loaded instructions and `/context` to inspect overhead.
+The family aliases follow releases. Check the actual worker model in the
+usage report after a normal delegation. Check for local model overrides if
+it differs. Do not probe with a paid request to a disallowed model.
+The installer preserves local per-model settings.
+
+Keep stable constraints in CLAUDE.md. Use path-scoped rules for local conventions
+and skills for workflows. Imports load their contents too. Use `/init` to
+propose improvements on a branch and review the diff for lost safeguards.
+Existing RTK hooks are unchanged. Keep the full output when checking a raw verdict.
+
+### Task starters
+
+- **Build** — Deliver [user outcome] across [surfaces]. Preserve [invariants].
+  Reproduce [failure] first. Verify [observable acceptance cases]. Stop at
+  [local diff / draft PR / approved merge]. Report evidence and gaps.
+- **Review** — Review [base..head] for [risks]. Trace affected callers.
+  For each finding give file and line, triggering input, impact and a
+  regression check. Flag missing evidence. Leave files unchanged.
+- **Resume** — Read [checkpoint], verify current HEAD, PR and running jobs,
+  then finish [remaining outcomes]. Reuse evidence only where repo policy permits.
+
+### Measure before tuning
+
+Compare old and new instructions on the same commits with the same resolved
+models, effort, tools and cache conditions in fresh sessions. Try a scoped fix,
+a cross-layer change and a review with a known defect. Keep the same acceptance
+checks. Record elapsed time, rework, missed defects and unnecessary edits.
+Compare output and cache writes per accepted change including retries.
+Use separate transcript directories or date windows for each variant.
+
+```bash
+python3 ~/.claude/scripts/subagent-usage.py --prices ~/.claude/scripts/prices.json --strict
+python3 ~/.claude/scripts/check-config.py --project "$PWD"
+```
+
+Run these from the project. The first command estimates standard API costs,
+which do not measure subscription limits. The second reports local agent
+overrides. Preserve intentional differences like project-specific handoffs.
+
+[Model aliases](https://code.claude.com/docs/en/model-config) ·
+[Memory](https://code.claude.com/docs/en/memory) ·
+[Pricing](https://platform.claude.com/docs/en/about-claude/pricing)
+
+### Shared team agents
+
+Use personal agents by default. Commit standalone copies for projects where
+all contributors need the same roles. Keep local setup, credentials, hooks
+and subscription preferences personal. After a role change run this from
+each project that carries the full set, including a fresh checkout.
+
+```bash
+python3 ~/.claude/scripts/check-config.py --project "$PWD" --routing-only
+```
+
+This read-only check expects every policy agent, matching names, model, effort,
+tool lists, permission mode and the same description with optional appended
+project exceptions. It accepts different positive turn limits and local bodies.
+It checks flat frontmatter only. Review behavioral differences with the full
+`--project` diff report. Neither mode overwrites project files. Resolve drift
+in a reviewed branch and keep local routing tables in sync.
 
 ## New device
 
