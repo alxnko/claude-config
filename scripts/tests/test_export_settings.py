@@ -25,10 +25,15 @@ class ExportTests(Sandbox):
 
     def test_excluded_hooks_dropped(self):
         self.write_portable({})
-        self.write_live({"hooks": {"PostCompact": [hook(CAV)], "Stop": [hook(CAV)]}})
+        self.write_live({"hooks": {"PostCompact": [hook(CAV)], "Stop": [hook("other")]}})
         h = self.export()["hooks"]
         self.assertNotIn("PostCompact", h)
         self.assertIn("Stop", h)
+
+    def test_keys_install_never_applies_are_dropped(self):
+        self.write_portable({})
+        self.write_live({"model": "m", "effortLevel": "medium", "advisorModel": "opus"})
+        self.assertEqual(set(self.export()), {"model", "env"})
 
     def test_writes_into_own_repo_and_never_touches_live(self):
         self.write_portable({})

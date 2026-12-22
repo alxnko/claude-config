@@ -1,4 +1,19 @@
 {
+ "_source_56": "Standard rates checked 2026-12-22 at https://platform.claude.com/docs/en/about-claude/pricing",
+ "claude-opus-5-6": {
+  "input": 4.0,
+  "cache_read": 0.2,
+  "cache_write": 5.0,
+  "output": 20.0,
+  "cache_write_1h": 8.0
+ },
+ "claude-sonnet-5-6": {
+  "input": 2.0,
+  "cache_read": 0.1,
+  "cache_write": 2.5,
+  "output": 10.0,
+  "cache_write_1h": 4.0
+ },
  "_note": "API $/1M tokens, from the claude-api skill table (2026-10-06) + Anthropic 2026-10-08 posts (Sonnet 5.5 cache read halved to $0.10; Haiku 5.5 tiers). cache_write is the 5-minute rate (1.25x input); cache_write_1h is the 1-hour rate (2x input); the script splits cache writes by usage.cache_creation.ephemeral_{5m,1h}_input_tokens. API-equivalent only: NOT Max-plan quota. Older models: opus-5 and haiku-4-5 cache read/write assume the standard 0.1x/1.25x input multipliers (not in the cached table); fable-5-1 cache read $0.25 from the skill.",
  "claude-opus-5-5": {
   "input": 4.0,

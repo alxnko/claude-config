@@ -6,8 +6,9 @@ $HOME/.claude. The live settings.json is only ever read.
 - `autoMode` is hand-curated in the tracked settings.portable.json and is kept
   verbatim; the live autoMode (which can hold machine/org-specific context) is
   never exported.
+- Top-level keys that install-settings.py never applies are dropped.
 - Hooks matching EXCLUDED_HOOKS are dropped from the export."""
-import json, os, re
+import importlib.util, json, os, re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -20,12 +21,18 @@ SECRETISH = re.compile(r"(?i)(bearer\s+[a-z0-9._-]{12,}|token|secret|password|ap
 
 OLD_CAVEMAN = ("'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter "
                "'$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'")
+CAVEMAN_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
+                  "PreCompact", "SubagentStart", "SubagentStop", "Stop", "SessionEnd")
 # (event, EXACT command (with $HOME), reason) -- matching hooks are never exported.
 # Must list the same (event, command) pairs as RETIRED_HOOKS in install-settings.py (tested).
 EXCLUDED_HOOKS = [
     ("PostCompact", OLD_CAVEMAN,
      "emits hookSpecificOutput.hookEventName 'PostCompact', which Claude Code 2.1.316 "
      "rejects ('Hook JSON output validation failed') on every compaction"),
+    *[(e, OLD_CAVEMAN, "replaced by the form with --node; both together would run the hook twice")
+      for e in CAVEMAN_EVENTS],
+    ("PreToolUse", "'$HOME/.local/bin/caveman' shrink-hook",
+     "replaced by the form that starts with '/usr/bin/node'; both together would run it twice"),
 ]
 
 
@@ -55,8 +62,18 @@ def portable_text(s: dict, home: str) -> str:
     return text.replace(home, "$HOME") if len(home) > 1 else text
 
 
+def applied_keys() -> tuple:
+    """Top-level keys install-settings.py applies; exporting any other key is useless."""
+    spec = importlib.util.spec_from_file_location("install_settings", Path(__file__).with_name("install-settings.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.APPLIED_KEYS
+
+
 def main() -> None:
     s = json.loads((LIVE / "settings.json").read_text())
+    keep = applied_keys()
+    s = {k: v for k, v in s.items() if k in keep}
     env = {k: v for k, v in s.get("env", {}).items() if not DROP_ENV.match(k)}
     for k, v in env.items():
         if SECRETISH.search(k) or SECRETISH.search(v):

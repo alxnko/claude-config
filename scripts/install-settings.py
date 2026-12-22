@@ -13,11 +13,12 @@ exception: hooks listed (exact command) in RETIRED_HOOKS are removed.
   other portable permissions key (defaultMode, additionalDirectories, ...) are
   never applied; they are listed as "not applied" so you can add them locally.
 - other top-level keys: ONLY the keys listed in PREFERENCE_KEYS (portable value
-  wins: model, theme, effortLevel...), RESTRICT_FLAGS (enforceAvailableModels:
+  wins: model, theme...), RESTRICT_FLAGS (enforceAvailableModels:
   portable may only turn it on) and DICT_KEYS (enabledPlugins,
   extraKnownMarketplaces, modelSettings: merged key by key, recursively, LOCAL
   wins) are applied. Every other portable key (safety switches, MCP server
   lists, apiKeyHelper, statusLine, sandbox...) is never applied, only listed.
+- claudeMdExcludes: the list only grows (local entries first).
 - env: merged per key, LOCAL wins; portable only adds missing keys listed in
   ENV_KEYS (others are listed by name; values are never printed).
 - autoMode: only soft_deny/environment are taken from portable; other portable
@@ -40,6 +41,8 @@ TARGET = Path(HOME) / ".claude" / "settings.json"
 
 OLD_CAVEMAN = ("'$HOME/.caveman/bin/caveman-proxy' native-hook claude --adapter "
                "'$HOME/.local/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js'")
+CAVEMAN_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
+                  "PreCompact", "SubagentStart", "SubagentStop", "Stop", "SessionEnd")
 # (event, EXACT old command as in the old portable file (with $HOME), reason).
 # Matching LOCAL command hooks are removed on install (compared after $HOME expansion).
 # When you change or remove a portable hook, add its OLD form here.
@@ -47,6 +50,10 @@ RETIRED_HOOKS = [
     ("PostCompact", OLD_CAVEMAN,
      "emits hookSpecificOutput.hookEventName 'PostCompact', which Claude Code 2.1.316 "
      "rejects ('Hook JSON output validation failed') on every compaction"),
+    *[(e, OLD_CAVEMAN, "replaced by the form with --node; both together would run the hook twice")
+      for e in CAVEMAN_EVENTS],
+    ("PreToolUse", "'$HOME/.local/bin/caveman' shrink-hook",
+     "replaced by the form that starts with '/usr/bin/node'; both together would run it twice"),
 ]
 
 
@@ -140,12 +147,12 @@ def merge_hooks(local: dict, portable: dict, skipped: list) -> dict:
 # enableAllProjectMcpServers, MCP allow/deny lists, apiKeyHelper and other command
 # keys, statusLine, sandbox...) is never applied, only listed by name as "not applied".
 PREFERENCE_KEYS = ("cleanupPeriodDays", "model", "availableModels",
-                   "effortLevel", "theme", "switchModelsOnFlag")      # portable value wins
+                   "theme", "switchModelsOnFlag")  # portable value wins
 # Restrict-only booleans: portable may turn them ON, never off.
 RESTRICT_FLAGS = ("enforceAvailableModels",)
 DICT_KEYS = ("enabledPlugins", "extraKnownMarketplaces", "modelSettings")  # merged, local wins
 SPECIAL_KEYS = ("hooks", "autoMode", "permissions", "env")
-APPLIED_KEYS = PREFERENCE_KEYS + RESTRICT_FLAGS + DICT_KEYS + SPECIAL_KEYS
+APPLIED_KEYS = PREFERENCE_KEYS + RESTRICT_FLAGS + DICT_KEYS + SPECIAL_KEYS + ("claudeMdExcludes",)
 # env keys portable may ADD (a local value always wins). Others (NODE_OPTIONS, proxies,
 # ANTHROPIC_BASE_URL...) could redirect traffic or run code, so they are never added.
 ENV_KEYS = ("ENABLE_TOOL_SEARCH", "CLAUDE_CODE_SUBAGENT_MODEL")
@@ -177,6 +184,9 @@ def merge(local: dict, portable: dict, skipped: list, notes: list) -> dict:
     for k in PREFERENCE_KEYS:
         if k in portable:
             merged[k] = portable[k]
+    if portable.get("claudeMdExcludes"):  # union: a device keeps its own exclusions
+        have = local.get("claudeMdExcludes") or []
+        merged["claudeMdExcludes"] = have + [x for x in portable["claudeMdExcludes"] if x not in have]
     for k in RESTRICT_FLAGS:
         if portable.get(k) is True:
             merged[k] = True

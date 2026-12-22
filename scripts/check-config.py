@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Configuration doctor: checks that agents, CLAUDE.md and skills agree with orchestration-policy.json.
 
-Usage: check-config.py [--root DIR] [--project DIR]
+Usage: check-config.py [--root DIR] [--project DIR [--routing-only]]
 
 --root     the config repo to check (default: the repo this script lives in, i.e. ~/.claude)
 --project  also compare DIR/.claude/agents/*.md with the personal agents and REPORT drift
            (never overwrites). A project file carrying `# config-doctor: allow-diff` is an
            intentional customization and is reported as allowed, not as drift.
 
-Checks: the policy file itself; agent frontmatter (name == filename, model in allowed_models,
+Checks: the policy file itself; the `verification` policy (review tiers, gate, approve-before-merge, ledger stages) against phrases that CLAUDE.md, the skill and agents must state; agent frontmatter (name == filename, model in allowed_models,
 effort == default_effort, maxTurns int == policy); every policy agent has a file and vice versa;
 references to ~/.claude/... files, sibling skill files, agent types and `§ Section` / `file.md § N`
-headings resolve; agent tables in docs
+headings resolve; the optional `wave_batching` policy (shape + docs that must mention it); agent tables in docs
 match the policy; no retired rule (policy "retired_rules") appears in CLAUDE.md, skills or agents.
 Exit 0 = clean, 1 = problems found, 2 = the policy itself is unusable. Stdlib only.
 """
@@ -85,7 +85,83 @@ class Doctor:
         for d in pol["managed_docs"]:
             if not (self.root / d).is_file():
                 self.err(p.name, f"managed doc '{d}' does not exist")
+        self.check_wave(pol, p.name)
+        self.check_verification(pol, p.name)
         return pol
+
+    def check_wave(self, pol, where):
+        """Optional `wave_batching` policy: shape, and every named doc still mentions the rule."""
+        w = pol.get("wave_batching")
+        if w is None:
+            return
+        if not isinstance(w, dict):
+            return self.err(where, "'wave_batching' must be an object")
+        for k in ("builder_stop_state", "review_ready_means", "batch_unit"):
+            if not isinstance(w.get(k), str) or not w[k]:
+                self.err(where, f"wave_batching.{k} must be a non-empty string")
+        for k in ("one_interaction_review", "one_gate", "fixers_edit_batch_branch", "drop_red_member_rule",
+                  "preserve_member_refs_until_merge"):
+            if w.get(k) is not True:
+                self.err(where, f"wave_batching.{k} must be true")
+        for k in ("integration_review_required_when", "dropped_member_requires"):
+            v = w.get(k)
+            if not isinstance(v, list) or not v or not all(isinstance(x, str) and x for x in v):
+                self.err(where, f"wave_batching.{k} must be a non-empty list of strings")
+        if w.get("builder_stop_state") not in pol.get("agent_states", [w.get("builder_stop_state")]):
+            self.err(where, f"wave_batching.builder_stop_state '{w.get('builder_stop_state')}' is not an agent state")
+        for doc, marker in (w.get("mentioned_in") or {}).items():
+            f = self.root / doc
+            if not f.is_file() or marker.lower() not in f.read_text().lower():
+                self.err(where, f"{doc} must mention '{marker}' (wave_batching.mentioned_in)")
+
+    def check_verification(self, pol, where):
+        """`verification` policy: exact values, and every doc/agent still states the rule (grep-able phrases)."""
+        v = pol.get("verification")
+        if not isinstance(v, dict):
+            return self.err(where, "'verification' missing or not an object")
+        g = v.get("gate") if isinstance(v.get("gate"), dict) else {}
+        want = [("reviewsPerCandidate", v.get("reviewsPerCandidate"), 1),
+                ("rereviewReviewedMemberInBatch", v.get("rereviewReviewedMemberInBatch"), False),
+                ("reuseValidReview", v.get("reuseValidReview"), True),
+                ("requireExplicitGithubReview", v.get("requireExplicitGithubReview"), True),
+                ("requireApproveBeforeMerge", v.get("requireApproveBeforeMerge"), True),
+                ("matchHeadCommit", v.get("matchHeadCommit"), True),
+                ("adminBypassIsNormalPath", v.get("adminBypassIsNormalPath"), False),
+                ("gate.selectivePerCandidate", g.get("selectivePerCandidate"), True),
+                ("gate.supersedeOldJobs", g.get("supersedeOldJobs"), True),
+                ("gate.rerunOnlyAffected", g.get("rerunOnlyAffected"), True),
+                ("gate.keepAuthoritativeEvidenceForFinalCandidate", g.get("keepAuthoritativeEvidenceForFinalCandidate"), True),
+                ("gate.fullOnlyFor", sorted(g.get("fullOnlyFor") or []), ["ci-infra", "release-qualification"]),
+                ("ledger.stages", (v.get("ledger") or {}).get("stages"),
+                 ["Built", "Reviewed", "Verified", "Merged", "Deployed", "Accepted"]),
+                ("ledger.cleanupIsHousekeeping", (v.get("ledger") or {}).get("cleanupIsHousekeeping"), True)]
+        for k, got, exp in want:
+            if got != exp:
+                self.err(where, f"verification.{k} is {got!r}, must be {exp!r}")
+        tiers = v.get("review_by_change_type") or {}
+        for k in ("docs_translations_formatting", "ordinary", "complex_fullstack", "auth_money_migrations_security"):
+            if not tiers.get(k):
+                self.err(where, f"verification.review_by_change_type.{k} missing")
+        for k in ("ordinary", "auth_money_migrations_security"):
+            if tiers.get(k) not in pol["agents"]:
+                self.err(where, f"verification.review_by_change_type.{k} '{tiers.get(k)}' is not a policy agent")
+        helper = g.get("supersedeHelper")
+        if not helper or not (self.root / helper).is_file():
+            self.err(where, f"verification.gate.supersedeHelper '{helper}' does not exist")
+        if "review_round_budget" in pol:
+            self.err(where, "review_round_budget is retired (one review per candidate)")
+        for doc, phrases in (v.get("required_phrases") or {}).items():
+            f = self.root / doc
+            text = f.read_text().lower() if f.is_file() else ""
+            for ph in phrases:
+                if ph.lower() not in text:
+                    self.err(doc, f"must state '{ph}' (verification.required_phrases)")
+        for name, phrases in (v.get("agent_phrases") or {}).items():
+            f = self.root / "agents" / f"{name}.md"
+            text = f.read_text().lower() if f.is_file() else ""
+            for ph in phrases:
+                if ph.lower() not in text:
+                    self.err(f"agents/{name}.md", f"must state '{ph}' (verification.agent_phrases)")
 
     def managed_agents(self, pol):
         return sorted(f for f in (self.root / "agents").glob("*.md")
@@ -182,6 +258,30 @@ class Doctor:
         return {p.name for p in self.root.iterdir() if not p.name.startswith(".")}
 
     # -- project drift --------------------------------------------------------------------------
+    def check_routing(self, pol, project):
+        """Require the shared roster. Project prose and positive turn limits may differ."""
+        pdir = pathlib.Path(project).resolve() / ".claude" / "agents"
+        for name in pol["agents"]:
+            mine = self.root / "agents" / (name + ".md")
+            f = pdir / mine.name
+            if not f.is_file():
+                self.err(f, "missing project agent")
+                continue
+            if not mine.is_file():
+                continue  # check_agents already reports the missing personal agent
+            expected = frontmatter(mine.read_text()) or {}
+            actual = frontmatter(f.read_text()) or {}
+            for key in ("name", "model", "effort", "tools", "disallowedTools", "permissionMode"):
+                if actual.get(key) != expected.get(key):
+                    self.err(f, f"routing mismatch: {key}")
+            desc = expected.get("description", "")
+            local = actual.get("description", "")
+            if local != desc and not local.startswith(desc + " "):
+                self.err(f, "routing mismatch: description (append project exceptions)")
+            if not re.fullmatch(r"[1-9][0-9]*", actual.get("maxTurns", "")):
+                self.err(f, "expected a positive maxTurns")
+        self.notes.append(f"checked shared routing for {len(pol['agents'])} roles in {project}")
+
     def check_project(self, pol, project):
         pdir = pathlib.Path(project).resolve() / ".claude" / "agents"
         if not pdir.is_dir():
@@ -213,7 +313,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", default=str(pathlib.Path(__file__).resolve().parents[1]))
     ap.add_argument("--project")
+    ap.add_argument("--routing-only", action="store_true",
+                    help="require all shared roles and compare routing, allowing project prose and turn limits")
     a = ap.parse_args(argv)
+    if a.routing_only and not a.project:
+        ap.error("--routing-only requires --project")
     d = Doctor(a.root)
     pol = d.load_policy()
     if pol is None:
@@ -222,7 +326,9 @@ def main(argv=None):
     agents = d.check_agents(pol)
     files = d.scan_files(pol, agents)
     d.check_text(pol, files)
-    if a.project:
+    if a.routing_only:
+        d.check_routing(pol, a.project)
+    elif a.project:
         d.check_project(pol, a.project)
     for n in d.notes:
         print(f"note  {n}")

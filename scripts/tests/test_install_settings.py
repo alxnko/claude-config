@@ -200,13 +200,13 @@ class InstallTests(Sandbox):
         keep = self.make_prog("keep")
         self.write_portable({})
         self.write_live({"hooks": {"PostCompact": [hook(cav), hook(keep)], "Stop": [hook(keep)],
-                                   "PreCompact": [hook(cav)]}})
+                                   "PreCompact": [hook(cav + " --x")]}})
         r = self.install()
         self.assertIn("removed retired hook PostCompact", r.stdout)
         h = self.result()["hooks"]
         self.assertEqual(h["PostCompact"], [hook(keep)])
         self.assertEqual(h["Stop"], [hook(keep)])
-        self.assertEqual(h["PreCompact"], [hook(cav)])
+        self.assertEqual(h["PreCompact"], [hook(cav + " --x")])
 
     def test_retired_only_group_and_event_dropped(self):
         cav = OLD
@@ -268,6 +268,19 @@ class InstallTests(Sandbox):
         self.assertTrue(self.live.is_symlink())
         self.assertEqual(json.loads(real.read_text())["theme"], "dark")
         self.assertEqual(real.stat().st_mode & 0o777, 0o600)
+
+    def test_upgrade_replaces_old_caveman_hooks(self):
+        shrink = "'$HOME/.local/bin/caveman' shrink-hook"
+        self.write_portable({})
+        self.write_live({"hooks": {"Stop": [hook(OLD)], "PreToolUse": [hook(OLD), hook(shrink), hook("keep-me")]}})
+        self.install()
+        self.assertEqual(self.result()["hooks"], {"PreToolUse": [hook("keep-me")]})
+
+    def test_claude_md_excludes_union(self):
+        self.write_portable({"claudeMdExcludes": ["/a", "/b"]})
+        self.write_live({"claudeMdExcludes": ["/mine", "/a"]})
+        self.install()
+        self.assertEqual(self.result()["claudeMdExcludes"], ["/mine", "/a", "/b"])
 
     def test_tables_agree(self):
         import importlib.util
