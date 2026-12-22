@@ -141,6 +141,44 @@ class TestContradictions(Base):
         self.assertEqual(self.run_doctor().returncode, 0)
 
 
+class TestWaveBatching(Base):
+    WAVE = {"builder_stop_state": "review-ready", "review_ready_means": "pushed and scoped checks green",
+            "batch_unit": "one capability family", "one_interaction_review": True, "one_gate": True,
+            "fixers_edit_batch_branch": True, "drop_red_member_rule": True,
+            "preserve_member_refs_until_merge": True,
+            "delta_review_required_when": ["conflict resolutions"], "dropped_member_requires": ["re-verification"],
+            "mentioned_in": {"CLAUDE.md": "Wave batches"}}
+
+    def policy(self, **over):
+        pol = dict(POLICY, agent_states=["review-ready"], wave_batching=dict(self.WAVE, **over))
+        self.write("orchestration-policy.json", json.dumps(pol))
+
+    def test_valid_wave_policy_passes(self):
+        self.policy(); self.write("CLAUDE.md", "Use `sonnet-worker`. Wave batches: x\n")
+        self.assertEqual(self.run_doctor().returncode, 0)
+
+    def test_doc_must_mention_rule(self):
+        self.policy()
+        self.assertProblem(self.run_doctor(), "CLAUDE.md must mention 'Wave batches'")
+
+    def test_flag_must_be_true(self):
+        self.policy(one_gate=False); self.write("CLAUDE.md", "Wave batches\n")
+        self.assertProblem(self.run_doctor(), "wave_batching.one_gate must be true")
+
+    def test_stop_state_must_be_known(self):
+        self.policy(builder_stop_state="done"); self.write("CLAUDE.md", "Wave batches\n")
+        self.assertProblem(self.run_doctor(), "not an agent state")
+
+    def test_real_repo_has_wave_policy(self):
+        self.assertIn("wave_batching", json.loads((REPO / "orchestration-policy.json").read_text()))
+
+    def test_separate_gating_text_is_contradiction(self):
+        real = json.loads((REPO / "orchestration-policy.json").read_text())
+        self.write("orchestration-policy.json", json.dumps(dict(POLICY, retired_rules=real["retired_rules"])))
+        self.write("CLAUDE.md", "Every PR must be gated separately.\n")
+        self.assertProblem(self.run_doctor(), "CLAUDE.md:1: retired rule")
+
+
 class TestProjectDrift(Base):
     def setUp(self):
         super().setUp()

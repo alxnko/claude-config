@@ -27,7 +27,7 @@ Merge keeps your commits and gives one resolution point. If the repo demands lin
 - Delete-vs-edit and rename conflicts lose content most often; decide them explicitly.
 
 ### Conflict classes that need a rule, not a guess
-- **Semantic conflicts (git shows none):** two branches set the same key, route, permission, flag, config value or translation id to *different* values, or one changes a contract another still calls the old way. Same key with different values is a real conflict even when the textual merge is clean: pick deliberately, record why, and get a delta review if behaviour changes. Look for them at integration by diffing shared registries and contracts across the members, not only by reading `CONFLICT` lines.
+- **Semantic conflicts (git shows none):** two branches set the same key, route, permission, flag, config value or translation id to *different* values, or one changes a contract another still calls the old way. Same key with different values is a real conflict even when the textual merge is clean: pick deliberately, record why, and have the resolution reviewed once at integration if behaviour changes (no re-review of the members themselves). Look for them at integration by diffing shared registries and contracts across the members, not only by reading `CONFLICT` lines.
 - **Append-only registries** (translation catalogs, route/permission tables, changelogs, acceptance tables, checklists): **structured union** — keep every entry from both sides, in the file's stable order, with no duplicates; a duplicate key with different values is a semantic conflict (above). Prefer a parser or the repo's formatter over hand-editing to keep the file valid.
 - **Generated files** (API clients, schemas, lockfiles, snapshots): never hand-merge. Resolve the *sources*, then **regenerate** with the repo's generator and commit the output.
 - **Migrations:** renumber into the final order at integration so the sequence is linear and has one head; never renumber, edit or reorder a migration that has already been applied in any shared environment — write a new one instead. Re-run the migration checks on the integrated tree.
@@ -39,7 +39,7 @@ rtk proxy git log --oneline backup/<branch>..HEAD   # none of your commits disap
 rtk proxy git diff backup/<branch>                  # what changed vs your pre-merge work
 rtk proxy git grep -nE '^(<<<<<<<|=======|>>>>>>>)' || echo clean
 ```
-Then run the fast checks and the scoped tests of every area the resolution touched. A resolution is new code: it gets a delta review if non-mechanical, and the integrated candidate goes through the authoritative verification (SKILL.md § 6) before merge.
+Then run the fast checks and the scoped tests of every area the resolution touched. A resolution is new code: a mechanical one is covered by the loss check and the scoped checks, a behaviour-changing one is reviewed once at integration, and the integrated candidate goes through the one authoritative verification (SKILL.md § 6) before merge.
 
 ## 5. Branch redundancy is proven by content
 Before declaring a branch, worktree or PR redundant ("already included", "superseded", "stacked"):

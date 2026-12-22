@@ -19,6 +19,7 @@ never be committed.
 | `hooks/prune-scratchpads.sh` | SessionStart hook |
 | `scripts/subagent-usage.py` | From local transcripts: dispatches, tokens/cost by model, role and worktree, turns, tool calls, command and response times, review rounds, cost per accepted capability (`--accepted`) |
 | `scripts/check-config.py` | Configuration doctor: agents, `CLAUDE.md` and skills against `orchestration-policy.json`; `--project <repo>` reports drift of a repo's tracked `.claude/agents` |
+| `scripts/checkpoint/` | Experimental context checkpoint: statusline gauge, Stop-hook nudge, verified git/PR state snapshot and resume pointer (state under `~/.claude/state`, not committed) |
 | `apply-model-ceiling.py` | Enforces the model policy (no Fable; Opus orchestrator, Sonnet default worker, medium effort) |
 | `scripts/` | `export-settings.py`, `install-settings.py`, `pre-commit` |
 
@@ -68,6 +69,10 @@ and re-run it to enable them.
 **Machine-local settings** (telemetry endpoints and tokens, a local API proxy) are
 never exported. Add them to `~/.claude/settings.json` by hand on each device; the
 installer preserves them on every later run.
+
+## Wave-batch workflow
+
+Related work ships as a wave. Builders stop at `review-ready` (pushed, scoped checks green, handoff in the branch). The orchestrator merges the ready, compatible branches of one capability family into one batch branch: one interaction review, one gate, one merge. Fixers repair the batch branch; a member that stays red is dropped, reconciled, re-verified and tracked separately. Rules: `CLAUDE.md` (Wave batches), `skills/shipping-to-merge/`; machine-readable form: `wave_batching` in `orchestration-policy.json`, checked by `check-config.py`. `scripts/checkpoint/` (experimental context-checkpoint hooks) also records `backup/*` and `*-batch` branches so unfinished members survive a session reset.
 
 ## What install and export do
 

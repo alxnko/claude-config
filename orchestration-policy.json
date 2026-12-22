@@ -13,37 +13,37 @@
   "agents": {
     "haiku-scout": {
       "model": "haiku",
-      "maxTurns": 12,
+      "maxTurns": 200,
       "role": "read-only lookup"
     },
     "haiku-worker": {
       "model": "haiku",
-      "maxTurns": 30,
+      "maxTurns": 200,
       "role": "small low-risk build (experimental)"
     },
     "sonnet-worker": {
       "model": "sonnet",
-      "maxTurns": 150,
+      "maxTurns": 300,
       "role": "default builder"
     },
     "sonnet-fullstack-builder": {
       "model": "sonnet",
-      "maxTurns": 220,
+      "maxTurns": 300,
       "role": "one coherent fullstack capability"
     },
     "sonnet-reviewer": {
       "model": "sonnet",
-      "maxTurns": 80,
+      "maxTurns": 200,
       "role": "routine review"
     },
     "opus-worker": {
       "model": "opus",
-      "maxTurns": 180,
+      "maxTurns": 300,
       "role": "unsettled judgment / escalation"
     },
     "opus-reviewer": {
       "model": "opus",
-      "maxTurns": 120,
+      "maxTurns": 250,
       "role": "high-risk or unclear review"
     }
   },
@@ -74,7 +74,30 @@
     "first_observation": 15,
     "first_quantified_result": 30
   },
-  "review_round_budget": 3,
+  "wave_batching": {
+    "builder_stop_state": "review-ready",
+    "review_ready_means": "pushed and scoped checks green",
+    "batch_unit": "one capability family",
+    "one_interaction_review": true,
+    "one_gate": true,
+    "fixers_edit_batch_branch": true,
+    "drop_red_member_rule": true,
+    "preserve_member_refs_until_merge": true,
+    "mentioned_in": {
+      "CLAUDE.md": "Wave batches",
+      "skills/shipping-to-merge/SKILL.md": "Wave integration branch",
+      "skills/shipping-to-merge/delegating-to-subagents.md": "batch fixer"
+    },
+    "dropped_member_requires": [
+      "dependency reconciliation",
+      "verification of the resulting tree",
+      "continued tracking to completion"
+    ],
+    "integration_review_required_when": [
+      "conflict resolutions that change behaviour",
+      "changed high-risk behaviour"
+    ]
+  },
   "managed_docs": [
     "CLAUDE.md",
     "README.md",
@@ -83,6 +106,14 @@
     "skills/shipping-to-merge/resolving-conflicts.md"
   ],
   "retired_rules": [
+    {
+      "pattern": "(each|every) (pr|branch) (is|must be|always) (gated|verified) (separately|individually)",
+      "replacement": "a wave batch branch is one unit: one interaction review, one gate, one merge"
+    },
+    {
+      "pattern": "never (merge|combine|batch) (branches|prs) (into|before)",
+      "replacement": "ready, compatible branches of one capability family go into one wave batch branch"
+    },
     {
       "pattern": "~?75 tool[- ]calls",
       "replacement": "progress/context checkpoint, not a fixed call count"
@@ -150,6 +181,149 @@
     {
       "pattern": "never squash or rebase-merge unless",
       "replacement": "merge commit only; a repo mandating squash needs an explicit owner decision first"
+    },
+    {
+      "pattern": "overrides any stricter",
+      "replacement": "no override paragraph: every rule is stated once at its source"
+    },
+    {
+      "pattern": "review[- ]round budget",
+      "replacement": "one review per candidate; no round budget"
+    },
+    {
+      "pattern": "\\b3 rounds\\b",
+      "replacement": "one review per candidate; no round budget"
+    },
+    {
+      "pattern": "never regate for docs",
+      "replacement": "rerun only the AFFECTED verification; keep the authoritative evidence for the final candidate"
+    },
+    {
+      "pattern": "(always|any non-mechanical)[^.]{0,40}delta review",
+      "replacement": "integration edits are reviewed once; delta review only for a material change to reviewed security behaviour"
+    },
+    {
+      "pattern": "never re-reviewed for being merged",
+      "replacement": "a reviewed member is not re-reviewed inside a batch"
     }
-  ]
+  ],
+  "verification": {
+    "review_by_change_type": {
+      "docs_translations_formatting": "self-review",
+      "ordinary": "sonnet-reviewer",
+      "complex_fullstack": "interaction review",
+      "auth_money_migrations_security": "opus-reviewer"
+    },
+    "reviewsPerCandidate": 1,
+    "smallCorrectionAfterReview": "verify against the finding",
+    "targetedDeltaReviewOnlyWhen": "material change to reviewed security behaviour",
+    "rereviewReviewedMemberInBatch": false,
+    "reuseValidReview": true,
+    "requireExplicitGithubReview": true,
+    "requireApproveBeforeMerge": true,
+    "matchHeadCommit": true,
+    "adminBypassIsNormalPath": false,
+    "aiReviewsAttributed": true,
+    "gate": {
+      "selectivePerCandidate": true,
+      "fullOnlyFor": [
+        "ci-infra",
+        "release-qualification"
+      ],
+      "supersedeOldJobs": true,
+      "supersedeHelper": "scripts/gate-submit.sh",
+      "supersedeExceptions": [
+        "pinned release attestation",
+        "execution another candidate needs",
+        "admission locks until children exit",
+        "useful evidence for unrelated main changes"
+      ],
+      "rerunOnlyAffected": true,
+      "keepAuthoritativeEvidenceForFinalCandidate": true
+    },
+    "ledger": {
+      "list": "wave-ledger",
+      "stages": [
+        "Built",
+        "Reviewed",
+        "Verified",
+        "Merged",
+        "Deployed",
+        "Accepted"
+      ],
+      "cleanupIsHousekeeping": true
+    },
+    "mergeWithinMinutesOfVerdict": 2,
+    "required_phrases": {
+      "CLAUDE.md": [
+        "Review by change type",
+        "ONE authoritative selective gate",
+        "--full",
+        "release qualification",
+        "gate-submit.sh",
+        "Only the latest tip is verified",
+        "pinned release attestation",
+        "explicit GitHub review",
+        "reviewDecision",
+        "--match-head-commit",
+        "own-author",
+        "Built > Reviewed > Verified > Merged > Deployed > Accepted",
+        "housekeeping",
+        "deterministic pattern",
+        "within 2 minutes",
+        "Freeze scope",
+        "AFFECTED verification",
+        "just to generate an approval"
+      ],
+      "skills/shipping-to-merge/SKILL.md": [
+        "interaction review",
+        "--full",
+        "release qualification",
+        "gate-submit.sh",
+        "pinned release attestation",
+        "reviewDecision",
+        "--match-head-commit",
+        "gh pr review",
+        "own-author",
+        "Built > Reviewed > Verified > Merged > Deployed > Accepted",
+        "housekeeping",
+        "deterministic pattern",
+        "within 2 minutes",
+        "Freeze scope",
+        "AFFECTED verification",
+        "just to generate an approval",
+        "verified against the finding"
+      ],
+      "skills/shipping-to-merge/delegating-to-subagents.md": [
+        "gh pr review",
+        "opus-reviewer",
+        "sonnet-reviewer",
+        "not re-reviewed",
+        "just to generate an approval",
+        "no re-review"
+      ]
+    },
+    "agent_phrases": {
+      "sonnet-reviewer": [
+        "Review once per candidate",
+        "explicit GitHub review"
+      ],
+      "opus-reviewer": [
+        "Review once per candidate",
+        "explicit GitHub review"
+      ],
+      "sonnet-worker": [
+        "never run the authoritative gate"
+      ],
+      "sonnet-fullstack-builder": [
+        "never run the authoritative gate"
+      ],
+      "opus-worker": [
+        "never run the authoritative gate"
+      ],
+      "haiku-worker": [
+        "never run the authoritative gate"
+      ]
+    }
+  }
 }
