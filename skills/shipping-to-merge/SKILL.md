@@ -55,7 +55,7 @@ Green tests are not review. The orchestrator picks the reviewer, never the build
 - A small correction is verified against the finding, with no second review. Only a material change to reviewed security behaviour gets a targeted delta review, which also checks the invariant it touches across the combined diff. A reviewer that timed out or saw another commit has not approved anything.
 - Reuse a valid review; never launch a reviewer just to generate an approval.
 - Post the verdict as an explicit GitHub review, marked as AI: `gh pr review <n> --approve -b <evidence>` or `--request-changes -b <findings>`. A plain comment is not a review.
-- **Own-author PRs:** GitHub blocks approving your own PR. Another eligible reviewer must approve it. If there is none, post the review evidence as a comment, then follow the owner decision recorded for that repository; without one, stop and ask the owner.
+- **Own-author PRs** (owner 2026-12-22, every repository): the approval rule is for other people's PRs, which need a real approve. GitHub blocks approving your own, so post the review evidence as a comment and merge it with `--admin` when a required approval is the only thing missing.
 
 ## 5. Integrate
 - Merge the current default branch in. On any conflict, and for semantic conflicts git does not flag, follow `resolving-conflicts.md`.
@@ -81,7 +81,7 @@ Green tests are not review. The orchestrator picks the reviewer, never the build
 Check each with output now, not from memory:
 - [ ] The authoritative verdict and the required hosted checks are green for `<verified-sha>`.
 - [ ] A valid review covers the candidate; every Critical/Important finding is fixed or ruled out with evidence; threads are resolved.
-- [ ] Approval: `reviewDecision` re-read now, or a recorded owner decision covers this own-author PR (§ 4).
+- [ ] Approval: `reviewDecision` re-read now, or it is the owner's own PR (§ 4).
 - [ ] Out of draft, and `gh pr view <n> --json headRefOid -q .headRefOid` equals `<verified-sha>`. If not, stop and verify the new commits.
 - [ ] The candidate contains the current base.
 - [ ] Conflicts: "none", or the loss-check output from `resolving-conflicts.md`.
@@ -91,7 +91,7 @@ Check each with output now, not from memory:
 gh pr merge <n> --merge --match-head-commit <verified-sha>
 ```
 - Merge commits only. If a repository mandates squash or rebase, get an explicit owner decision first: both rewrite commits and break the loss check.
-- Never weaken protection or use admin rights to pass a failing or missing check.
+- `--admin` covers only the missing approval on an own-author PR. Never use it to pass a failing, pending or missing check, and never weaken protection.
 - After the merge, confirm the merged content is what was verified. If the repo deploys on merge, observe the deployed revision and a health signal. Any other deploy or promotion is outside this skill.
 - Unless the user set an earlier stopping point, this skill is standing authority to merge once every box is proven. Any open box: stop and report.
 

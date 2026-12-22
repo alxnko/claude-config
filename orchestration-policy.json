@@ -313,6 +313,6 @@
         "never run the authoritative gate"
       ]
     },
-    "ownAuthorPr": "needs another eligible reviewer; if none, only a recorded owner decision for that repository, else stop and ask"
+    "ownAuthorPr": "owner 2026-12-22: no approve needed; admin merge covers only the missing approval, never a failing, pending or missing check"
   }
 }
