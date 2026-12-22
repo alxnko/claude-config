@@ -10,7 +10,7 @@ never be committed.
 
 | Path | What |
 |---|---|
-| `CLAUDE.md`, `RTK.md` | Global instructions loaded in every project |
+| `CLAUDE.md`, `RTK.md` | Global instructions and on-demand RTK diagnostics |
 | `agents/` | `sonnet-worker`, `sonnet-fullstack-builder`, `opus-worker`, `sonnet-reviewer`, `opus-reviewer`, `haiku-scout`, `haiku-worker` (all medium effort) |
 | `orchestration-policy.json` | Machine-readable orchestration policy: allowed models, effort, per-agent `maxTurns`, admission classes, retired rules |
 | `skills/shipping-to-merge/`, `skills/graphify/` | My own skills |
@@ -26,6 +26,73 @@ never be committed.
 **Never committed, by design:** `settings.json` (it holds tokens), `.credentials.json`,
 `.claude.json`, `projects/` (transcripts and per-project memory), `history.jsonl`,
 `plugins/` (downloaded), and every cache or backup.
+
+## Claude Code 5.6
+
+Checked against the official docs and a live install on 2026-12-22.
+
+- **Update first.** `opus` and `sonnet` follow the installed client: 2.1.353 still ran 5.5, 2.1.354 runs 5.6.
+  Check what really ran: `claude -p ok --model sonnet --output-format json | jq '.modelUsage | keys'`.
+- **Effort.** Medium is the default for both models. User settings ignore a top-level `effortLevel` for 5.5 and
+  newer, so effort lives in `modelSettings` per model ID.
+- **CLAUDE.md** stays under 200 lines with rules that change what Claude does. An `@import` costs as much as
+  inline text. Rules for some files go in `.claude/rules/` with `paths:`; workflows go in skills.
+- **Do not delete and regenerate it.** Nothing official advises that. `/init` proposes changes to an existing file and
+  `/doctor prompt-audit` lists instructions that are stale, contradictory or written for older models.
+- **Drop from prompts:** ALL-CAPS emphasis, "think hard", "be thorough", "keep going", forced status messages.
+  Current models over-apply them. A rule that must never bend belongs in a hook, a test or branch protection.
+- Claude Code already adds its own model-specific prompting. Do not paste the API prompting snippets here.
+
+### Task starters
+
+- **Build** — Deliver [user outcome] across [surfaces]. Preserve [invariants].
+  Reproduce [failure] first. Verify [observable acceptance cases]. Stop at
+  [local diff / draft PR / approved merge]. Report evidence and gaps.
+- **Review** — Review [base..head] for [risks]. Trace affected callers.
+  For each finding give file and line, triggering input, impact and a
+  regression check. Flag missing evidence. Leave files unchanged.
+- **Resume** — Read [checkpoint], verify current HEAD, PR and running jobs,
+  then finish [remaining outcomes]. Reuse evidence only where repo policy permits.
+
+### Measure before tuning
+
+Compare old and new instructions on the same commits with the same resolved
+models, effort, tools and cache conditions in fresh sessions. Try a scoped fix,
+a cross-layer change and a review with a known defect. Keep the same acceptance
+checks. Record elapsed time, rework, missed defects and unnecessary edits.
+Compare output and cache writes per accepted change including retries.
+Use separate transcript directories or date windows for each variant.
+
+```bash
+python3 ~/.claude/scripts/subagent-usage.py --prices ~/.claude/scripts/prices.json --strict
+python3 ~/.claude/scripts/check-config.py --project "$PWD"
+```
+
+Run these from the project. The first command estimates standard API costs,
+which do not measure subscription limits. The second reports local agent
+overrides. Preserve intentional differences like project-specific handoffs.
+
+[Model aliases](https://code.claude.com/docs/en/model-config) ·
+[Memory](https://code.claude.com/docs/en/memory) ·
+[Pricing](https://platform.claude.com/docs/en/about-claude/pricing)
+
+### Shared team agents
+
+Use personal agents by default. Commit standalone copies for projects where
+all contributors need the same roles. Keep local setup, credentials, hooks
+and subscription preferences personal. After a role change run this from
+each project that carries the full set, including a fresh checkout.
+
+```bash
+python3 ~/.claude/scripts/check-config.py --project "$PWD" --routing-only
+```
+
+This read-only check expects every policy agent, matching names, model, effort,
+tool lists, permission mode and the same description with optional appended
+project exceptions. It accepts different positive turn limits and local bodies.
+It checks flat frontmatter only. Review behavioral differences with the full
+`--project` diff report. Neither mode overwrites project files. Resolve drift
+in a reviewed branch and keep local routing tables in sync.
 
 ## New device
 
@@ -72,11 +139,11 @@ installer preserves them on every later run.
 
 ## Wave-batch workflow
 
-Related work ships as a wave. Builders stop at `review-ready` (pushed, scoped checks green, handoff in the branch). The orchestrator merges the ready, compatible branches of one capability family into one batch branch: one interaction review, one gate, one merge. Fixers repair the batch branch; a member that stays red is dropped, reconciled, re-verified and tracked separately. Rules: `CLAUDE.md` (Wave batches), `skills/shipping-to-merge/`; machine-readable form: `wave_batching` in `orchestration-policy.json`, checked by `check-config.py`. `scripts/checkpoint/` (experimental context-checkpoint hooks) also records `backup/*` and `*-batch` branches so unfinished members survive a session reset.
+Related work ships as a wave. Builders stop at `review-ready` (pushed, scoped checks green, handoff in the branch). The orchestrator merges the ready, compatible branches of one capability family into one batch branch: one interaction review, one gate, one merge. Fixers repair the batch branch; a member that stays red is dropped, reconciled, re-verified and tracked separately. Rules: `skills/shipping-to-merge/`; machine-readable form: `wave_batching` in `orchestration-policy.json`, checked by `check-config.py`. `scripts/checkpoint/` (experimental context-checkpoint hooks) also records `backup/*` and `*-batch` branches so unfinished members survive a session reset.
 
 ## What install and export do
 
-- `scripts/install-settings.py` is an **additive merge** into `$HOME/.claude/settings.json`. It never removes or rewrites a local deny rule or `autoMode` entry, and removes a local hook only if it exactly matches a `RETIRED_HOOKS` entry: hooks are unioned by their identity (below), and `permissions.deny/ask` and `autoMode.soft_deny/environment` only grow (local entries first). Portable settings can only restrict permissions: portable `permissions.allow` and every other portable `permissions` key (`defaultMode`, `additionalDirectories`...) are never applied, only listed as "not applied" so you can add them locally. Install applies ONLY an allowlist of top-level keys: the preferences in `PREFERENCE_KEYS` (`model`, `availableModels`, `effortLevel`, `theme`...) take the portable value; `enabledPlugins`, `extraKnownMarketplaces` and `modelSettings` are merged key by key, recursively, local winning conflicts (a locally disabled plugin stays disabled); every other portable key (safety switches such as `disableAllHooks`, `skipDangerousModePermissionPrompt`, `enableAllProjectMcpServers`, MCP server lists, `apiKeyHelper`, `statusLine`, `sandbox`...) is never applied, only listed by name. Of `autoMode`, only `soft_deny`/`environment` are taken. `env` merges per key with local winning; portable may only add keys listed in `ENV_KEYS` (differing or unlisted keys are listed by name, never by value). A malformed portable file aborts the install with nothing written. A test keeps the tracked `settings.portable.json` inside the allowlist. `enforceAvailableModels` can only be turned on by portable. **Residual by design:** portable hooks, `enabledPlugins` and `extraKnownMarketplaces` run code on every machine that installs, so anyone who can merge to `main` here can run code there; review hook and plugin changes like code. Hook identity is (event, matcher, type, command/prompt/url), with a literal `$HOME` equal to the expanded path; on a match the local entry is kept as is (local timeouts win). `RETIRED_HOOKS` entries hold the exact old command string; `EXCLUDED_HOOKS` in the export script must list the same pairs (tested). Install preserves the mode of `settings.json` (0600 for a new file) and follows a symlinked file. Portable hooks whose program is missing are skipped (a skipped `PreToolUse` hook is reported loudly). `RETIRED_HOOKS` (in the script) is the only removal path: matching local hooks are removed with a printed notice. When you change or remove a portable hook, add its old form to `RETIRED_HOOKS` so old copies do not pile up. A second run changes nothing and makes no backup. Writes are atomic.
+- `scripts/install-settings.py` is an **additive merge** into `$HOME/.claude/settings.json`. It never removes or rewrites a local deny rule or `autoMode` entry, and removes a local hook only if it exactly matches a `RETIRED_HOOKS` entry: hooks are unioned by their identity (below), and `permissions.deny/ask` and `autoMode.soft_deny/environment` only grow (local entries first). Portable settings can only restrict permissions: portable `permissions.allow` and every other portable `permissions` key (`defaultMode`, `additionalDirectories`...) are never applied, only listed as "not applied" so you can add them locally. Install applies ONLY an allowlist of top-level keys: the preferences in `PREFERENCE_KEYS` (`model`, `availableModels`, `theme`, `claudeMdExcludes`...) take the portable value; `enabledPlugins`, `extraKnownMarketplaces` and `modelSettings` are merged key by key, recursively, local winning conflicts (a locally disabled plugin stays disabled); every other portable key (safety switches such as `disableAllHooks`, `skipDangerousModePermissionPrompt`, `enableAllProjectMcpServers`, MCP server lists, `apiKeyHelper`, `statusLine`, `sandbox`...) is never applied, only listed by name. Of `autoMode`, only `soft_deny`/`environment` are taken. `env` merges per key with local winning; portable may only add keys listed in `ENV_KEYS` (differing or unlisted keys are listed by name, never by value). A malformed portable file aborts the install with nothing written. A test keeps the tracked `settings.portable.json` inside the allowlist. `enforceAvailableModels` can only be turned on by portable. **Residual by design:** portable hooks, `enabledPlugins` and `extraKnownMarketplaces` run code on every machine that installs, so anyone who can merge to `main` here can run code there; review hook and plugin changes like code. Hook identity is (event, matcher, type, command/prompt/url), with a literal `$HOME` equal to the expanded path; on a match the local entry is kept as is (local timeouts win). `RETIRED_HOOKS` entries hold the exact old command string; `EXCLUDED_HOOKS` in the export script must list the same pairs (tested). Install preserves the mode of `settings.json` (0600 for a new file) and follows a symlinked file. Portable hooks whose program is missing are skipped (a skipped `PreToolUse` hook is reported loudly). `RETIRED_HOOKS` (in the script) is the only removal path: matching local hooks are removed with a printed notice. When you change or remove a portable hook, add its old form to `RETIRED_HOOKS` so old copies do not pile up. A second run changes nothing and makes no backup. Writes are atomic.
 - `scripts/export-settings.py` reads the live settings read-only and writes `settings.portable.json` and `skills-manifest.txt` into the repo the script lives in. `autoMode` is **hand-curated** in `settings.portable.json` (generic rules only, no org, host, repo or path names) and is never taken from the live file. Hooks listed in `EXCLUDED_HOOKS` (in the script, each with a reason) are left out of the export.
 - Tests: `python3 -m unittest discover -s scripts/tests -v` (temporary HOME, never the live settings).
 - Doctor: `python3 scripts/check-config.py` (exit 0 = consistent). The pre-commit hook runs it.

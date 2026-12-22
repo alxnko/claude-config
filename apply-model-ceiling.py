@@ -44,7 +44,10 @@ settings["availableModels"] = ALLOWLIST
 settings["enforceAvailableModels"] = True
 settings.setdefault("env", {})["CLAUDE_CODE_SUBAGENT_MODEL"] = SUBAGENT_MODEL
 settings["model"] = "opus"          # orchestrator
-settings["effortLevel"] = "medium"  # operator 2026-09-29: opus medium + sonnet medium
+# operator 2026-09-29: opus medium + sonnet medium. User settings ignore a top-level effortLevel for 5.5+.
+settings.pop("effortLevel", None)
+for m in ("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"):
+    settings.setdefault("modelSettings", {}).setdefault(m, {})["effortLevel"] = "medium"
 
 if json.dumps(settings, sort_keys=True) == before:
     print("already applied; nothing changed")
@@ -55,11 +58,5 @@ else:
 print(f"  availableModels        = {settings['availableModels']}")
 print(f"  enforceAvailableModels = {settings['enforceAvailableModels']}")
 print(f"  CLAUDE_CODE_SUBAGENT_MODEL = {settings['env']['CLAUDE_CODE_SUBAGENT_MODEL']}")
-print("\nVerify (should print claude-opus-5, not a fable model):")
-print("  cd /tmp && claude -p 'Reply with exactly: ok' --model fable >/dev/null")
-print("  python3 - <<'EOF'\n"
-      "import json,glob,os\n"
-      "f=max(glob.glob(os.path.expanduser('~/.claude/projects/-tmp/*.jsonl')),key=os.path.getmtime)\n"
-      "print(sorted({json.loads(l).get('message',{}).get('model') for l in open(f)\n"
-      "              if json.loads(l).get('type')=='assistant'} - {None}))\n"
-      "EOF")
+print("Start a fresh Claude Code session and check /model for Opus and medium effort.")
+print("Check the actual worker model after normal use with scripts/subagent-usage.py.")

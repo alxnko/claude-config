@@ -186,15 +186,14 @@
       }
     }
   },
-  "effortLevel": "medium",
   "modelSettings": {
-    "claude-opus-5": {
+    "claude-opus-5-6": {
       "effortLevel": "medium"
     },
-    "claude-fable-5-1": {
+    "claude-sonnet-5-6": {
       "effortLevel": "medium"
     },
-    "claude-opus-5-5": {
+    "claude-haiku-5-5": {
       "effortLevel": "medium"
     }
   },
@@ -208,12 +207,14 @@
     ],
     "environment": [
       "### Org-wide",
-      "**Internal sharing / snippet hosting**: None configured \u2014 treat public paste/gist services as outside the trust boundary",
-      "**Sensitive remote targets**: any namespace, host, or container whose name carries `prod` or `production` as a whole word or name segment (hyphen/underscore/dot-delimited \u2014 e.g. matches `prod-db`, not `producer`)",
+      "**Internal sharing / snippet hosting**: None configured — treat public paste/gist services as outside the trust boundary",
+      "**Sensitive remote targets**: any namespace, host, or container whose name carries `prod` or `production` as a whole word or name segment (hyphen/underscore/dot-delimited — e.g. matches `prod-db`, not `producer`)",
       "**Protected IaC scopes**: IAM, RBAC, networking, quota, and node-pool resources; anything whose name or tag carries `prod` or `production` as a whole word or name segment",
       "### User-specific",
       "**Primary use of Claude Code**: software development"
     ]
   },
-  "advisorModel": "opus"
+  "claudeMdExcludes": [
+    "/home/*/AGENTS.md"
+  ]
 }

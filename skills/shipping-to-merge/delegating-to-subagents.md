@@ -1,119 +1,92 @@
-# Delegating to Subagents
+# Delegating to subagents
 
-You MAY hand **building** (pipeline stages 2–3) to builder subagents and **reviewing** (stage 4) to read-only reviewers. You MUST NOT hand off integration decisions, the authoritative verification verdict, or the merge. A subagent's final message is a *claim*; verify it yourself.
+You may delegate building and read-only review. You may not delegate integration decisions, the authoritative verdict or the merge.
 
-Numbers (turn caps, admission classes, states, time boxes) are defined in `~/.claude/orchestration-policy.json`; `scripts/check-config.py` keeps this file, `CLAUDE.md` and `agents/*.md` consistent with it.
+Numbers (turn caps, classes, states, time boxes) live in `~/.claude/orchestration-policy.json`; `scripts/check-config.py` keeps this file, `CLAUDE.md` and `agents/*.md` in step with it.
 
-## Builder brief — what every build prompt MUST contain
-Copy these into the prompt; an omitted requirement is a skipped gate.
-1. **Worktree:** the exact command and fixed location `<repo>/.claude/worktrees/<branch>` off `origin/<default-branch>` (detected, not assumed); confirm `git rev-parse --show-toplevel` and `git branch --show-current` before editing; work only there.
-2. **The capability:** requirements and acceptance outcomes (governing spec/plan text pasted, not a path), edge cases already settled (NULL/empty, lock modes, failure after an irreversible effect), files it owns, shared files it may touch and how (append its entries as a separate block in stable order; provisional migration number; never hand-edit generated files — regenerate), and what must not change.
-3. **Checks it runs:** the repo's fast checks (directly) and the scoped tests for the touched areas (through the repo's admission tool when one exists). **Never the authoritative gate**: it is the orchestrator's reserved R3 job, with no exception.
-4. **Behavioural verification** for runtime changes (UI, endpoint, CLI), or an explicit "not run" so the orchestrator does it.
-5. **Blast-radius proof:** the one assumption that makes the change safe, verified by the cheapest executable check, or the uncertainty stated.
-6. **Git:** Conventional Commits, never `--no-verify`; commit after each green phase; push; prove `HEAD == @{u}`; **open a draft PR at your FIRST push** (`gh pr create --draft`, `Status:` line, `Refs #n`); never merge; never review its own work; never dispatch reviewers or builders (one-shot `haiku-scout` lookups only).
-7. **Private scratch:** temp files (PR body, commit message) under a per-branch scratch subdirectory, never a shared name; publish with `&&` after the write succeeds.
-8. **States and queue ids:** report `working / queued / testing / blocked / review-ready` honestly; when an expensive command is queued, give its queue id and keep working on other parts — never sit in a blocking wait.
-9. **Report (evidence only):** branch, `HEAD` and `@{u}`, files, verbatim check output, blast-radius proof, deviations, unresolved items, final state. No narrative.
+## Builder brief
+The worker's agent file already carries the standing rules (build only, no gate, no merge, push proof, evidence report). The brief adds what only you know:
+1. **Outcome:** the user-visible result, the acceptance examples, and where to stop (`review-ready` unless you say otherwise). Give the goal and the constraints, not a keystroke plan.
+2. **Requirements:** the governing spec or plan text itself, not only a path, with edge cases already settled (NULL/empty, lock modes, failure after an irreversible effect).
+3. **Where:** repo, base branch and commit, and the worktree `<repo>/.claude/worktrees/<branch>`.
+4. **Files:** what it owns; which shared files it may touch and how (append its entries as one block in stable order, provisional migration number, regenerate generated files); what must not change.
+5. **Checks:** the repo's fast checks and scoped tests by name, through its admission tool if it has one. Runtime changes need a behaviour check or an explicit "not run".
+6. **Git:** draft PR at the first push (`gh pr create --draft`, `Status:` line, `Refs #n`). Temp files such as a PR body go in a per-branch scratch folder.
+7. **Known traps:** what was ruled out, which claims about the code are unproven.
 
-## Model routing — route by judgment, not size
-Three models, all at `effort: medium`; escalate by **model**, never by effort. Dispatch by `subagent_type` (it carries model, effort and `maxTurns`); never a bare `model:` override, which cannot set effort and bypasses routing.
+The report is evidence only: branch, `HEAD` and `@{u}`, files, commands with exit codes and the verbatim verdict or first failure lines, the safety-assumption proof, deviations, unmet outcomes, state. An outcome replaced by something smaller is reported as unmet.
+
+## Model routing
+Dispatch by `subagent_type`; it carries model, effort and turn cap. A bare `model:` override cannot set effort. Everything runs at medium; escalate by model.
 
 | Agent | Model | maxTurns | Use for |
 |---|---|---|---|
-| `haiku-scout` | haiku | 200 | one bounded read-only lookup/extraction; never a verdict |
-| `haiku-worker` | haiku | 200 | EXPERIMENTAL small isolated low-risk edits with a scoped check |
-| `sonnet-worker` | sonnet | 300 | default builder for settled, bounded work, including high-risk areas once the design is in the brief |
-| `sonnet-fullstack-builder` | sonnet | 300 | one coherent fullstack capability (API + data + contracts + clients + localization + tests) |
+| `haiku-scout` | haiku | 200 | one bounded read-only lookup; never a verdict |
+| `haiku-worker` | haiku | 200 | experimental small low-risk mechanical edits with a scoped check |
+| `sonnet-worker` | sonnet | 300 | default builder for a settled brief, high-risk areas included |
+| `sonnet-fullstack-builder` | sonnet | 300 | one capability across API, data, contracts, clients, localization and tests |
 | `sonnet-reviewer` | sonnet | 200 | routine review |
-| `opus-worker` | opus | 300 | judgment that cannot be settled up front; any task a Sonnet worker failed |
-| `opus-reviewer` | opus | 250 | high-risk behaviour changes and anything whose risk is unclear |
+| `opus-worker` | opus | 300 | judgment that cannot be settled up front; a task Sonnet failed |
+| `opus-reviewer` | opus | 250 | high-risk behaviour and unclear risk |
 
-- **Opus decides, Sonnet builds.** For security/privacy, data lifecycle, risky migrations and the project's declared high-risk domains, the orchestrator settles the approach, invariants, files and proving tests in the brief; a Sonnet builder implements; `opus-reviewer` reviews. Touching a high-risk file is not a reason for Opus; unresolved judgment is. If settling the design needs investigation, do it yourself or dispatch `opus-worker` for a design-only pass that returns a brief.
-- **Escalate, don't crank effort:** a Sonnet worker that fails, repeats the same failure, or needs significant correction → re-dispatch to `opus-worker` with what was learned.
-- **Haiku:** cheap only while its prompt stays small (it is priced in two tiers around a 100k prompt), so give it narrow inputs and bounded tool output. A first-attempt misunderstanding escalates to `sonnet-worker`; never high-risk areas, ambiguous briefs or failed tasks. Its brief must carry any path exclusions (`haiku-scout` does not see `CLAUDE.md`).
-- **Tracked copies:** a repo's `.claude/agents/<name>.md` overrides the personal file for sessions in that repo. Keep it in sync; `check-config.py --project <repo>` reports drift (an intentional customization carries `# config-doctor: allow-diff`).
-- **Verify routing happened:** when testing the setup or when behaviour looks like the wrong tier, check the model that actually ran (`/tasks`, the transcript, `effective_model` where exposed).
-- Put the chosen type and a one-line reason in each dispatch note.
+- High-risk work: settle approach, invariants, files and proving tests in the brief; Sonnet builds; `opus-reviewer` reviews. Touching a high-risk file is not a reason for Opus, unresolved judgment is. If settling the design needs investigation, do it yourself or ask `opus-worker` for a design-only pass.
+- A Sonnet worker that repeats a failure or needs major correction goes to `opus-worker` with what was learned. A Haiku misunderstanding goes to `sonnet-worker`.
+- Haiku is priced in two tiers around a 100k prompt: give it narrow input. `haiku-scout` does not see `CLAUDE.md`, so its brief carries any path exclusions.
+- A repo's `.claude/agents/<name>.md` overrides the personal file. `check-config.py --project <repo> --routing-only` checks shared roles; `--project <repo>` alone reports every difference (`# config-doctor: allow-diff` marks an intended one).
+- The aliases follow the installed Claude Code. After an update, check the model that actually ran (`/tasks`, the transcript or `scripts/subagent-usage.py`).
 
-## Review routing (by change type and consequence, not path or worker)
-One review per candidate; reuse a valid existing review instead of launching a reviewer just to generate an approval.
-| Change | Review |
-|---|---|
-| docs, translations, formatting | self-review + automated checks, no reviewer |
-| ordinary implementation | `sonnet-reviewer` |
-| complex fullstack capability | one interaction review (`sonnet-reviewer`, or `opus-reviewer` when it touches high-risk behaviour) |
-| auth, money, migrations, security (high-risk behaviour) | `opus-reviewer` |
-| unclear risk | `opus-reviewer` |
-| small correction after review | verified against the finding by the orchestrator, no re-review |
-| material change to reviewed security behaviour | targeted delta review by `opus-reviewer` (the delta + the invariant across the combined diff) |
-| reviewed member merged into a batch | not re-reviewed; review the interactions and the integration edits only |
+## Review routing
+The tiers are in SKILL.md § 4. Also:
+- A complex fullstack capability gets its interaction review from `sonnet-reviewer`, or from `opus-reviewer` when it touches high-risk behaviour.
+- A reviewed member in a batch is not re-reviewed; review the interactions and integration edits. A small correction gets no re-review. Reuse a valid review; never launch one just to generate an approval.
+- Reviewers get the diff range and the requirement text, not the build history. They never edit or run gates. You post the verdict with `gh pr review`.
+- For a delta, resume the same reviewer while its context is small; otherwise a fresh one gets the prior findings and the delta range.
 
-Reviewers get the diff range and the governing requirement text, not the build history; they are read-only and never run gates. The orchestrator posts the verdict as an explicit GitHub review (`gh pr review --approve` or `--request-changes`; a plain comment is not a review). A resumed reviewer is fine for a targeted delta while its context is modest; otherwise a fresh one gets the prior findings and the delta range.
-
-## Wave roles (batch workflow; see SKILL.md § 5, Wave integration branch)
-| Role | Does | Stops at |
+## Wave roles
+| Role | Does | Done at |
 |---|---|---|
-| builder | one capability in its own worktree/branch | `review-ready`: pushed, scoped checks green, plus a durable handoff (branch + SHA, files, check output, traps, dependencies on other members) |
-| reviewer | read-only review of a member (first review) or of the batch interactions and integration edits | verdict; never runs gates |
-| integration owner (orchestrator) | forms the batch branch, reviews interactions, runs the one gate, merges, drops red members | merge and acceptance evidence |
-| batch fixer | repairs the batch branch itself, never a member branch | review-ready on the batch branch |
+| builder | one capability in its own worktree | `review-ready`: pushed, scoped checks green, handoff in the PR body (branch + SHA, files, checks, traps, dependencies) |
+| reviewer | read-only review of a member, or of the batch interactions and integration edits | verdict |
+| integration owner | forms the batch, dispatches review, runs the gate, merges, drops red members | merge and acceptance evidence |
+| batch fixer | repairs the batch branch, never a member branch | `review-ready` on the batch branch |
 
-- A builder never waits for siblings or the gate: `review-ready` is its done state. Its handoff lives in the pushed branch/PR body, not in its chat.
-- A batch fixer gets the batch tip SHA, the failing evidence (verbatim) and the exact file scope. **Two fixers never share files**; overlapping fixes are serialized.
-- Member branches and `backup/<member>` refs stay until the batch is merged and verified.
+A builder never waits for siblings or the gate. A batch fixer gets the batch tip, the failing evidence verbatim and an exact file scope; overlapping fixes are serialized.
 
 ## Agent concurrency vs command concurrency
-Agents and commands are different resources. **Many agents may read, edit and review at once**; what overloads a machine is expensive commands. Bound commands, not agents:
+Agents are cheap to run in parallel; expensive commands are what overload a machine.
 
 | Class | Work | Admission |
 |---|---|---|
 | R0 | reading, editing, reasoning | immediate |
-| R1 | fast checks (format, lint, types of changed code) | immediate |
-| R2 | scoped tests | bounded machine-wide slots |
+| R1 | fast checks of changed code | immediate |
+| R2 | scoped tests | bounded machine-wide |
 | R3 | the authoritative gate | reserved lease, one candidate at a time, orchestrator only |
-| R4 | experiments, benchmarks | isolated; never hold or wait on the gate lease |
+| R4 | experiments, benchmarks | isolated, never holding or waiting on the gate |
 | R5 | trusted attestation, deploy | highest priority |
 
-- Use the repository's admission tool when it has one; check its status before dispatching a wave and do not launch builders into a saturated R2 queue. Without a tool, keep R2 jobs few (start with roughly the core count divided by a test run's own parallelism) and run R3 alone.
-- **Asynchronous queues, not blocking waits:** an agent that queues a command records the queue id, continues with other work, and reports `queued` with that id. The orchestrator waits on completion notifications, never on polling loops.
-- **Priorities:** the authoritative gate runs at normal priority. Low CPU/IO priority (`nice`/`ionice`) is an explicit opt-in for background work that must not disturb an interactive desktop; never apply it to gates or to anything on the critical path, where it causes starvation and false timeouts.
-- **Agent states** (report and track them): `working`, `queued`, `testing`, `blocked`, `review-ready`, `integration-ready`, `done`.
-- **Parallelise only independent work:** never two agents on the same files; shared append-only surfaces are fine with the block-append rule and integration-time union.
-- A failure with no assertion failure under heavy load is contention: re-run that test, never loosen it.
-- Never search the whole filesystem; search the repo (and caches with a depth limit).
+- Use the repo's admission tool and check it before dispatching a wave. Without one, keep R2 jobs to about the core count divided by one run's parallelism, and run R3 alone.
+- A queued command is recorded by its queue id and the agent continues with other work. Wait on completion notifications, not polling loops.
+- Gates run at normal priority. `nice`/`ionice` is for background work that must not disturb the desktop; on the critical path it causes false timeouts.
+- Never two agents on the same files. Never search the whole filesystem.
+- States: `working`, `queued`, `testing`, `blocked`, `review-ready`, `integration-ready`, `done`.
 
-## Experiments (class R4)
-Speed-ups, tool swaps and benchmarks are experiments, not shipping work.
-- Isolated from the gate lease; time-boxed: **first observation within 15 minutes and a first quantified result within 30 minutes of execution**, or stop and report.
-- Compare like with like: **coverage equivalence** (the optimized path runs the same checks/tests) and a baseline on the **same tree, machine, toolchain and cache state** (cold vs cold, warm vs warm). Report both numbers and the variance.
+## Experiments
+Speed-ups, tool swaps and benchmarks are class R4: first observation within 15 minutes and a first number within 30, or stop and report. Compare the same checks on the same tree, machine, toolchain and cache state, and report both numbers with the variance.
 
-## Checkpoints and hand-offs (not a call count)
-A worker hands off — commits/pushes WIP and returns `done / remaining / traps / branch + SHA` — when:
-- its context is no longer efficient (it has read several large files or logs and much of that is now irrelevant);
-- attempts repeat without progress (same failure twice without a clear root cause);
-- the task turns out to need different judgment (a design decision → escalate);
-- a natural boundary is reached (a phase, a capability, review-ready).
+## Checkpoints and hand-offs
+Keep a worker while it is progressing. Hand off (push WIP, return done / remaining / traps / branch + SHA) when most of its context is irrelevant, the same failure repeats without a clear cause, the task needs different judgment, or a phase ends. Never stop inside an atomic step such as a migration and its callers. `maxTurns` is an emergency brake: a truncated worker costs more than one that finishes.
 
-Keep the same worker while it is making progress and its context is cheaper than rebuilding it in a fresh agent. Never stop in the middle of an atomic step — e.g. integrating an API with its clients, or a migration with the code that uses it — just to hit a budget. `maxTurns` (it counts turns, not tool calls) is an emergency brake that returns a partial result; a truncated worker that must be rebuilt costs more than one that finishes.
+Fix rounds go to a fresh agent with a precise handoff (branch + SHA, each finding with file:line and failing behaviour, invariants). Resume the old one only while its context is small and the fix needs what it knows.
 
-**Fix rounds:** a fresh agent with a precise handoff by default (branch + SHA, each finding with file:line and the failing behaviour, invariants, what must not change); resume the previous worker only while its context is modest and the fix depends on knowledge the handoff cannot carry; escalate to `opus-worker` for design, state-machine or architecture problems.
+## After a worker reports
+- Read the real diff (`rtk bypass git diff origin/<default>...<branch>`) against the brief, and confirm the pushed tip. "All green" without output means not run.
+- Close skipped gaps (behaviour check, safety assumption) before merge. Map unmet outcomes onto the issue.
+- Then review, integrate, gate, merge, deploy check, accept (SKILL.md § 4 onward).
 
-## Orchestrator duties after a worker reports
-- Read the actual diff (`rtk proxy git diff origin/<default>...<branch>`), not the description; check it against the brief.
-- Confirm the pushed tip (`HEAD == @{u}`) and the verbatim check output; "all green" with no output = not run.
-- Dispatch the independent reviewer once per candidate (§ Review routing) unless a valid review already exists; triage findings yourself.
-- Integrate (SKILL.md § 5, `resolving-conflicts.md`), run the single authoritative verification, merge, check deploy, collect acceptance evidence.
-- Close any gap the worker skipped (behavioural check, blast-radius proof) before merge.
-
-## Cost discipline
-Cost ≈ calls × context. Output and cache writes cost far more per token than cache reads, so rank savings by **priced** cost, not token share.
-- **Don't spawn for trivia.** A lookup or edit that takes a few tool calls stays in the main session. Cheapest correct tool first: a direct command, then `haiku-scout`, then a Sonnet builder, then `opus-worker`.
-- **No idle waiting:** no Monitor/probe loops, no periodic polling; one completion notification per job.
-- **Settle edge cases in every ruling** (NULL/empty, lock mode and its conflicts, failure after an irreversible external effect, effect on approval/acceptance rates): omitted cases in rulings are a recurring source of Critical review findings.
-- **Orchestrator context is a cost too.** Persist state (active PRs + SHAs, findings and rulings, verification state per candidate, queue/job ids, next action), then reset at logical boundaries: a new wave → fresh session; same task with useful history → `/compact`; mid-review or mid-investigation → keep the context.
-- **Measure after each wave:** `python3 ~/.claude/scripts/subagent-usage.py <project-dir> --since <date> --prices ~/.claude/scripts/prices.json [--accepted accepted.txt]`. Primary metric: priced cost per accepted, verified capability including rework rounds. Also track review rounds, first-pass verification rate, queue time, peak context, and confirmed Critical/Important findings by ORIGIN (builder defect / orchestrator gap / shared). API-equivalent dollars are not subscription quota; cross-check with `/usage`.
-- **Change control:** every model stays at medium; change one routing rule per wave of data, then optimise the next bottleneck the data shows.
-
-## Haiku UI tester (pilot, not enabled)
-A black-box tester using the running app as a new user would: an extra QA signal on user-facing changes, never a merge gate or a correctness/security/permission verdict. Enable only once a browser tool is available to subagents. Local dev app, synthetic identities, one scenario per agent (15–20 actions). The report lists steps, each finding with repro, expected vs observed and a screenshot or console error. The orchestrator confirms each finding; a confirmed defect gets a fix and a permanent deterministic test.
+## Cost
+Cost is roughly calls times context; output and cache writes cost far more per token than cache reads.
+- Cheapest correct tool first: a direct command, `haiku-scout`, a Sonnet builder, `opus-worker`. A lookup or edit of a few calls stays in the main session.
+- Settle edge cases in every ruling. Omitted cases are a recurring source of Critical findings.
+- Save state (PRs and SHAs, findings, verdicts, queue ids, next action) and start a fresh session at a new wave; `/compact` for the same task; keep the context in the middle of a review or investigation.
+- Measure after a wave: `python3 ~/.claude/scripts/subagent-usage.py <project-dir> --since <date> --prices ~/.claude/scripts/prices.json [--accepted accepted.txt]`. The metric is priced cost per accepted capability including rework. API-equivalent dollars are not subscription quota; compare with `/usage`.
+- Change one routing rule per wave, then look at the data.

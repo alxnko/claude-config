@@ -4,7 +4,15 @@ import json, pathlib, shutil, subprocess, sys, tempfile, unittest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "check-config.py"
 
+# The fixture reuses the real verification policy minus its phrase lists (those name real files).
+VERIFICATION = {k: v for k, v in json.loads((REPO / "orchestration-policy.json").read_text())["verification"].items()
+                if k not in ("required_phrases", "agent_phrases")}
+VERIFICATION["review_by_change_type"] = {"docs_translations_formatting": "self-review", "ordinary": "sonnet-worker",
+                                         "complex_fullstack": "interaction review",
+                                         "auth_money_migrations_security": "opus-reviewer"}
+
 POLICY = {
+    "verification": VERIFICATION,
     "allowed_models": ["opus", "sonnet", "haiku"],
     "default_effort": "medium",
     "unmanaged_agent_prefixes": ["vendor-"],
@@ -32,6 +40,7 @@ class Base(unittest.TestCase):
         self.write("skills/demo/other.md", "ok\n")
         self.write("agents/sonnet-worker.md", agent("sonnet-worker"))
         self.write("agents/opus-reviewer.md", agent("opus-reviewer", model="opus", turns=120))
+        self.write("scripts/gate-submit.sh", "# helper named by the verification policy\n")
         self.write("agents/vendor-thing.md", "no frontmatter, unmanaged\n")
 
     def write(self, rel, text, root=None):
@@ -47,6 +56,17 @@ class Base(unittest.TestCase):
     def assertProblem(self, p, text):
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         self.assertIn(text, p.stdout)
+
+
+class TestVerification(Base):
+    def test_missing_verification_is_a_problem(self):
+        self.write("orchestration-policy.json", json.dumps({k: v for k, v in POLICY.items() if k != "verification"}))
+        self.assertProblem(self.run_doctor(), "'verification' missing")
+
+    def test_missing_phrase_is_a_problem(self):
+        v = dict(VERIFICATION, required_phrases={"CLAUDE.md": ["one authoritative gate"]})
+        self.write("orchestration-policy.json", json.dumps(dict(POLICY, verification=v)))
+        self.assertProblem(self.run_doctor(), "must state 'one authoritative gate'")
 
 
 class TestClean(Base):
@@ -146,7 +166,7 @@ class TestWaveBatching(Base):
             "batch_unit": "one capability family", "one_interaction_review": True, "one_gate": True,
             "fixers_edit_batch_branch": True, "drop_red_member_rule": True,
             "preserve_member_refs_until_merge": True,
-            "delta_review_required_when": ["conflict resolutions"], "dropped_member_requires": ["re-verification"],
+            "integration_review_required_when": ["conflict resolutions"], "dropped_member_requires": ["re-verification"],
             "mentioned_in": {"CLAUDE.md": "Wave batches"}}
 
     def policy(self, **over):
@@ -183,6 +203,26 @@ class TestProjectDrift(Base):
     def setUp(self):
         super().setUp()
         self.proj = self.tmp / "proj"
+
+    def test_shared_routing(self):
+        def check():
+            return self.run_doctor("--project", str(self.proj), "--routing-only")
+
+        self.assertProblem(check(), "missing project agent")
+        self.write(".claude/agents/opus-reviewer.md", agent("opus-reviewer", model="opus"), root=self.proj)
+        path = ".claude/agents/sonnet-worker.md"
+        self.write(path, agent("sonnet-worker", turns=300, desc="Does things Local exception.",
+                               body="Local handoff."), root=self.proj)
+        result = check()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        for key, value in [("model", "opus"), ("effort", "high"), ("description", "stale"),
+                           ("maxTurns", "0"), ("tools", "Bash"), ("permissionMode", "plan")]:
+            with self.subTest(key=key):
+                lines = agent("sonnet-worker", body="# config-doctor: allow-diff").splitlines()
+                lines = [line for line in lines if not line.startswith(key + ":")]
+                lines.insert(2, f"{key}: {value}")
+                self.write(path, "\n".join(lines), root=self.proj)
+                self.assertProblem(check(), key)
 
     def test_in_sync(self):
         self.write(".claude/agents/sonnet-worker.md", agent("sonnet-worker"), root=self.proj)
@@ -276,3 +316,4 @@ class TestRealOldWording(Base):
 
 if __name__ == "__main__":
     unittest.main()
+

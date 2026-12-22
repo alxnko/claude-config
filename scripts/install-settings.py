@@ -13,7 +13,7 @@ exception: hooks listed (exact command) in RETIRED_HOOKS are removed.
   other portable permissions key (defaultMode, additionalDirectories, ...) are
   never applied; they are listed as "not applied" so you can add them locally.
 - other top-level keys: ONLY the keys listed in PREFERENCE_KEYS (portable value
-  wins: model, theme, effortLevel...), RESTRICT_FLAGS (enforceAvailableModels:
+  wins: model, theme, claudeMdExcludes...), RESTRICT_FLAGS (enforceAvailableModels:
   portable may only turn it on) and DICT_KEYS (enabledPlugins,
   extraKnownMarketplaces, modelSettings: merged key by key, recursively, LOCAL
   wins) are applied. Every other portable key (safety switches, MCP server
@@ -140,7 +140,7 @@ def merge_hooks(local: dict, portable: dict, skipped: list) -> dict:
 # enableAllProjectMcpServers, MCP allow/deny lists, apiKeyHelper and other command
 # keys, statusLine, sandbox...) is never applied, only listed by name as "not applied".
 PREFERENCE_KEYS = ("cleanupPeriodDays", "model", "availableModels",
-                   "effortLevel", "theme", "switchModelsOnFlag")      # portable value wins
+                   "theme", "switchModelsOnFlag", "claudeMdExcludes")  # portable value wins
 # Restrict-only booleans: portable may turn them ON, never off.
 RESTRICT_FLAGS = ("enforceAvailableModels",)
 DICT_KEYS = ("enabledPlugins", "extraKnownMarketplaces", "modelSettings")  # merged, local wins

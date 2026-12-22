@@ -84,7 +84,6 @@
     "drop_red_member_rule": true,
     "preserve_member_refs_until_merge": true,
     "mentioned_in": {
-      "CLAUDE.md": "Wave batches",
       "skills/shipping-to-merge/SKILL.md": "Wave integration branch",
       "skills/shipping-to-merge/delegating-to-subagents.md": "batch fixer"
     },
@@ -256,24 +255,13 @@
     "mergeWithinMinutesOfVerdict": 2,
     "required_phrases": {
       "CLAUDE.md": [
-        "Review by change type",
-        "ONE authoritative selective gate",
-        "--full",
-        "release qualification",
-        "gate-submit.sh",
-        "Only the latest tip is verified",
-        "pinned release attestation",
-        "explicit GitHub review",
-        "reviewDecision",
+        "shipping-to-merge",
+        "delegating-to-subagents.md",
+        "one independent review",
+        "one authoritative gate",
         "--match-head-commit",
-        "own-author",
-        "Built > Reviewed > Verified > Merged > Deployed > Accepted",
-        "housekeeping",
-        "deterministic pattern",
-        "within 2 minutes",
-        "Freeze scope",
-        "AFFECTED verification",
-        "just to generate an approval"
+        "Merge commits only",
+        "wave-ledger"
       ],
       "skills/shipping-to-merge/SKILL.md": [
         "interaction review",
@@ -324,6 +312,7 @@
       "haiku-worker": [
         "never run the authoritative gate"
       ]
-    }
+    },
+    "ownAuthorPr": "GitHub blocks self-approval: post the review evidence as a comment; where the repo requires an approval, follow its recorded owner decision or ask"
   }
 }

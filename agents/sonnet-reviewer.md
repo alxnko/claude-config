@@ -1,6 +1,6 @@
 ---
 name: sonnet-reviewer
-description: Read-only code reviewer (Sonnet 5.5, medium effort) for ROUTINE changes — tests, mechanical refactors, dependency bumps, well-scoped features with no security, data-lifecycle, permission, migration-safety or project-declared high-risk impact, and provably behavior-neutral edits inside high-risk files (typo, comment, a rename the checks fully cover). For any BEHAVIOR change in those areas — or when the risk is UNCLEAR — use opus-reviewer. Docs, translations and formatting need no reviewer (self-review plus automated checks).
+description: Read-only routine review including provably behavior-neutral edits. Route high-risk behavior, spec invariants and uncertain risk to opus-reviewer. Docs, translations and formatting need no reviewer.
 model: sonnet
 effort: medium
 tools: Read, Grep, Glob, Bash
