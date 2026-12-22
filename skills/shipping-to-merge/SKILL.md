@@ -54,6 +54,7 @@ plan capabilities → build in worktrees (parallel) → scoped checks + push (dr
 ### 3. Push and draft PR
 - Push and prove it: `git rev-parse HEAD` == `git rev-parse @{u}`.
 - Where the repo permits drafts, open a **draft PR early** with a status line in the body: `Status: implementing | reviewed | integration-ready | verifying`. Update it as the work moves. A draft PR is a coordination surface; it never starts the authoritative verification on its own and is never merged while in draft. Where hosted CI runs automatically on every push, treat that run as advisory until stage 6.
+- Every started branch gets its draft PR at its FIRST push (owner 2026-12-10), never later.
 - PR body: the capability, requirements covered, acceptance outcomes, high-risk notes, test evidence, the status line.
 
 ### 4. Independent review (REQUIRED SUB-SKILL: `superpowers:requesting-code-review`)
@@ -89,10 +90,12 @@ Integration is where parallel work becomes one tree. The orchestrator owns it (o
 ### 6. Authoritative verification of the exact candidate
 - Run the repository's authoritative verification once, selectively (what the change affects), on the exact final integrated SHA/tree, under the repo's own policy (hosted CI, local gate through its admission/lease, or a trusted evidence system). `--full` only for CI/gate-infrastructure changes and trusted release qualification. The orchestrator runs it at **normal priority**; it is the reserved R3 job. No duplicate pre-entry gate on an identical tree.
 - **Only the latest tip is verified.** Submit through `~/.claude/scripts/gate-submit.sh <branch> <full-sha> <p0-p3> [--full] [reason]`, which also retires every older queued or running job of that branch. Never cancel a pinned release attestation, never kill an execution another candidate needs, never release admission locks before the children exit, and do not discard useful evidence for unrelated main changes. A verdict for a superseded SHA is never used for a merge.
+- **Paperwork before the gate (owner 2026-12-10):** finish ALL of it first (PR body, issue/closing path, review record, deferrals, evidence comments) and run `bun run pr:check <pr> --preflight` (PR paperwork, repos that have it; not `bun run preflight`, the pre-gate checks; `PREFLIGHT OK` is not merge evidence). Only the final `CI-LOCAL OK` line is pasted after the gate; never dispatch a paperwork agent after the gate.
+- **Session start and after every merge:** run `bun run work unmerged` (repos that have it) and reconcile the wave-ledger against it; it, not memory, is the source of truth for unfinished work.
 - Record `<verified-sha>` and the verbatim verdict lines. Set PR status `verifying`, then report the result.
 - **On red:** read the actual failure. A failure with no assertion failure under load is contention: re-run that test, never loosen it. A repeated failure is diagnosed once and fixed with a deterministic pattern (completion signals or a fake clock, no sleeps). For a failed batch, find the failing member by gating **subsets with interaction checks** (members that touch the same surface are tested together), not by assuming monotonic bisection.
 - **After a later commit:** rerun only the AFFECTED verification, but the final candidate must still carry the required authoritative evidence under the repo's policy. A CSS change can break accessibility or overflow checks and a fixture change can invalidate the verification itself, so neither is free; prose docs that nothing reads need no rerun. `CLAUDE.md`/`AGENTS.md`, generated specs, CI files and anything a test parses are executable.
-- **Freeze scope** once reviewed; do not start new builders while finished branches wait for merge. Prepare the PR body, issue references and evidence while the gate runs, and merge within 2 minutes of the verdict when every step-7 box holds.
+- **Freeze scope** once reviewed; new builders for the next wave MAY start while finished branches gate and merge (owner 2026-12-15: only the gate is serialized, building is not). Prepare the PR body, issue references and evidence while the gate runs, and merge within 2 minutes of the verdict when every step-7 box holds.
 
 ### 7. Merge + deploy check
 All must be true, each checked with output, not memory:

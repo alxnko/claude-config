@@ -11,7 +11,7 @@ Copy these into the prompt; an omitted requirement is a skipped gate.
 3. **Checks it runs:** the repo's fast checks (directly) and the scoped tests for the touched areas (through the repo's admission tool when one exists). **Never the authoritative gate**: it is the orchestrator's reserved R3 job, with no exception.
 4. **Behavioural verification** for runtime changes (UI, endpoint, CLI), or an explicit "not run" so the orchestrator does it.
 5. **Blast-radius proof:** the one assumption that makes the change safe, verified by the cheapest executable check, or the uncertainty stated.
-6. **Git:** Conventional Commits, never `--no-verify`; commit after each green phase; push; prove `HEAD == @{u}`; draft PR with a `Status:` line if the brief asks for one; never merge; never review its own work; never dispatch reviewers or builders (one-shot `haiku-scout` lookups only).
+6. **Git:** Conventional Commits, never `--no-verify`; commit after each green phase; push; prove `HEAD == @{u}`; **open a draft PR at your FIRST push** (`gh pr create --draft`, `Status:` line, `Refs #n`); never merge; never review its own work; never dispatch reviewers or builders (one-shot `haiku-scout` lookups only).
 7. **Private scratch:** temp files (PR body, commit message) under a per-branch scratch subdirectory, never a shared name; publish with `&&` after the write succeeds.
 8. **States and queue ids:** report `working / queued / testing / blocked / review-ready` honestly; when an expensive command is queued, give its queue id and keep working on other parts — never sit in a blocking wait.
 9. **Report (evidence only):** branch, `HEAD` and `@{u}`, files, verbatim check output, blast-radius proof, deviations, unresolved items, final state. No narrative.

@@ -6,9 +6,10 @@ branch=$1; sha=$2; prio=$3; shift 3
 full=""; [ "${1:-}" = "--full" ] && { full="--full"; shift; }
 reason=${*:-gate}
 [ "${#sha}" -eq 40 ] || { echo "need the full 40-hex sha" >&2; exit 2; }
-ssh -i ~/.ssh/cachyos-devvm alxnko@100.87.16.47 bash -s -- "$branch" "$sha" "$prio" "$full" "$reason" <<'REMOTE'
+ssh -i ~/.ssh/cachyos-devvm alxnko@100.87.16.47 bash -s -- "$branch" "$sha" "$prio" "${full:---none}" "$(printf %s "$reason" | tr -c 'A-Za-z0-9._-' _)" <<'REMOTE'
 set -euo pipefail
 branch=$1; sha=$2; prio=$3; full=$4; reason=$5
+[ "$full" = "--none" ] && full=""
 cd ~/gate/taxi
 git fetch -q origin "$branch"
 [ "$(git rev-parse "origin/$branch")" = "$sha" ] || { echo "origin/$branch is not $sha: push first" >&2; exit 3; }
