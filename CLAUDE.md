@@ -24,3 +24,5 @@
 - A subagent's report is a claim. Read the diff, the pushed commit and the verdict yourself.
 - Say what was run, what it printed, and what was not checked.
 - Record an owner decision once, with its date. An outside review does not reverse it.
+
+Over SSH, assume the login shell may be fish: pipe scripts to `bash -ls`. Run remote sudo with `~/.claude/scripts/remote-sudo.sh` and never retry a rejected password.

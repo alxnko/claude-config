@@ -16,6 +16,7 @@ never be committed.
 | `skills/shipping-to-merge/`, `skills/graphify/` | My own skills |
 | `settings.portable.json` | `settings.json` with secrets and machine-local values removed (`$HOME` for paths) |
 | `tools-manifest.json`, `scripts/setup-tools.py` | Where each third-party skill and tool comes from, and the one command that installs or updates them all |
+| `scripts/remote-sudo.sh` | Run a script as root on another machine, safe for fish login shells |
 | `skills/babysit/` | My PR babysitting skill |
 | `skills-manifest.txt` | Third-party skills that were symlinks, so not committed; reinstall from their sources |
 | `hooks/prune-scratchpads.sh` | SessionStart hook |
@@ -28,6 +29,9 @@ never be committed.
 **Never committed, by design:** `settings.json` (it holds tokens), `.credentials.json`,
 `.claude.json`, `projects/` (transcripts and per-project memory), `history.jsonl`,
 `plugins/` (downloaded), and every cache or backup.
+
+**Other agents (Codex, OpenCode, Antigravity) and new providers or devices:** follow the private
+[`alxnko/t3-balanced`](https://github.com/alxnko/t3-balanced) README, which starts with this repo.
 
 ## Claude Code 5.6
 
