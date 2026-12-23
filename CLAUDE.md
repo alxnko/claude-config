@@ -18,6 +18,7 @@
 - Fast checks and scoped tests while building, one independent review by the consequence of the change, then one authoritative gate on the final commit. Docs, translations and formatting need no reviewer.
 - Merge commits only, pinned with `--match-head-commit`. Never force-push a shared branch, use `--no-verify`, or weaken a test or gate to get green.
 - Track unfinished work in the claude-mem list `wave-ledger`. Merged is not done until the deployed result is checked.
+- Clean up as part of finishing, on every machine used (owner 2026-12-23). Once content is proven on the default branch, remove its worktree, local and remote branch, build and target directories, CI/gate trees and caches, test data, harnesses, leftover servers and processes, and superseded builds and logs. Keep only what active work or the user needs; report what was freed.
 
 # Evidence
 
