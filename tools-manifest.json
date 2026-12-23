@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "Leonxlnx/taste-skill": ["brandkit", "design-taste-frontend", "design-taste-frontend-v1", "full-output-enforcement", "gpt-taste", "high-end-visual-design", "image-to-code", "imagegen-frontend-mobile", "imagegen-frontend-web", "industrial-brutalist-ui", "minimalist-ui", "redesign-existing-projects", "stitch-design-taste"],
+    "emilkowalski/skill": ["animate", "animate-expo", "animation-performance", "animation-vocabulary", "apple-design", "ask-sonner", "break-ui", "emil-design-eng", "find-animation-opportunities", "improve-animations", "mobile-native", "pick-ui-library", "prototype", "review-animations", "write-swift"],
+    "vercel-labs/agent-skills": ["deploy-to-vercel", "vercel-cli-with-tokens", "vercel-composition-patterns", "vercel-optimize", "vercel-react-best-practices", "vercel-react-native-skills", "vercel-react-view-transitions", "web-design-guidelines", "writing-guidelines"],
+    "vercel-labs/skills": ["find-skills"],
+    "remotion-dev/skills": ["remotion-best-practices", "remotion-create", "remotion-render"],
+    "JuliusBrussee/caveman": ["cavecrew", "caveman", "caveman-commit", "caveman-compress", "caveman-discover", "caveman-evidence-review", "caveman-explore", "caveman-help", "caveman-learn", "caveman-manage", "caveman-optimize", "caveman-review", "caveman-setup", "caveman-stats", "investigate-first", "lean-build", "migration", "safe-refactor", "surgical-patch", "verify-and-stop"]
+  },
+  "npm": ["@caveman-ai/cli", "rea-agents"],
+  "uvTools": ["graphifyy"]
+}

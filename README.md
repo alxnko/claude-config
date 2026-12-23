@@ -15,6 +15,8 @@ never be committed.
 | `orchestration-policy.json` | Machine-readable orchestration policy: allowed models, effort, per-agent `maxTurns`, admission classes, retired rules |
 | `skills/shipping-to-merge/`, `skills/graphify/` | My own skills |
 | `settings.portable.json` | `settings.json` with secrets and machine-local values removed (`$HOME` for paths) |
+| `tools-manifest.json`, `scripts/setup-tools.py` | Where each third-party skill and tool comes from, and the one command that installs or updates them all |
+| `skills/babysit/` | My PR babysitting skill |
 | `skills-manifest.txt` | Third-party skills that were symlinks, so not committed; reinstall from their sources |
 | `hooks/prune-scratchpads.sh` | SessionStart hook |
 | `scripts/subagent-usage.py` | From local transcripts: dispatches, tokens/cost by model, role and worktree, turns, tool calls, command and response times, review rounds, cost per accepted capability (`--accepted`) |
@@ -122,10 +124,19 @@ ln -sf ../../scripts/pre-commit .git/hooks/pre-commit
 # 5. Only if this machine submits to the gate VM: host, key and checkout for scripts/gate-submit.sh (ignored by git)
 install -m 600 /dev/null gate.env     # then set GATE_SSH_HOST, GATE_SSH_KEY and GATE_REPO_DIR in it
 
-# 6. Restart Claude Code. Plugins listed in settings (superpowers, claude-mem) install from
-#    their marketplaces; check with /plugin. Reinstall the skills in skills-manifest.txt
-#    if you want them.
+# 6. Install the plugins, third-party skills, rtk, caveman and MCP servers at their latest
+#    versions. Needs Node.js (npm, npx), Python, uv and git. Re-run any time to update.
+python3 scripts/setup-tools.py
+
+# 7. Restart Claude Code.
 ```
+
+**Windows** (Git Bash): install Git, Node.js, Python and uv with `winget`, and use `python` where the
+steps say `python3`. `install-settings.py` skips the Linux hook commands; `caveman setup` (step 6)
+writes the Windows ones. The pre-commit hook does not re-export settings on Windows.
+
+**Not installed by any script:** logins, tokens, `gate.env` and its SSH key, per-project memory,
+the claude-mem database (`~/.claude-mem/claude-mem.db`, copy it over SSH if you want the history).
 
 **Cloning first also works.** `git clone git@github.com:alxnko/claude-config.git ~/.claude`
 into a folder that doesn't exist yet, then install Claude Code, run
