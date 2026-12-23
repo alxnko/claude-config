@@ -35,7 +35,8 @@ import json, os, shlex, shutil, stat, sys, time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-HOME = os.environ.get("HOME") or str(Path.home())
+# Forward slashes: a Windows backslash path spliced into JSON text is an invalid escape.
+HOME = (os.environ.get("HOME") or str(Path.home())).replace("\\", "/")
 TARGET = Path(HOME) / ".claude" / "settings.json"
 
 
@@ -246,7 +247,7 @@ def write_atomic(real: str, text: str, mode: int) -> None:
     tmp = os.path.join(os.path.dirname(real), f".settings.json.tmp-{os.getpid()}")
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
@@ -261,15 +262,15 @@ def write_atomic(real: str, text: str, mode: int) -> None:
 
 
 def main() -> None:
-    portable = json.loads((REPO / "settings.portable.json").read_text().replace("$HOME", HOME))
-    local = json.loads(TARGET.read_text()) if TARGET.exists() else {}
+    portable = json.loads((REPO / "settings.portable.json").read_text(encoding="utf-8").replace("$HOME", HOME))
+    local = json.loads(TARGET.read_text(encoding="utf-8")) if TARGET.exists() else {}
     skipped: list = []
     removed: list = []
     notes: list = []
     if "hooks" in local:
         local_h = retire_hooks(local["hooks"], removed)
         local = {**local, "hooks": local_h}
-    orig = json.loads(TARGET.read_text()) if TARGET.exists() else {}
+    orig = json.loads(TARGET.read_text(encoding="utf-8")) if TARGET.exists() else {}
     merged = merge(local, portable, skipped, notes)
     for n in notes:
         print(f"  {n}")

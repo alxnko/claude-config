@@ -96,7 +96,7 @@ def atomic_write(path, text):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
@@ -717,7 +717,7 @@ def claim(ws, ckid, who, source):
         fd = os.open(os.path.join(ckpt_dir(), "%s-%s.continued" % (ws, ckid)), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         return False
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write("%s %s %d\n" % (who, source, int(time.time())))
     return True
 

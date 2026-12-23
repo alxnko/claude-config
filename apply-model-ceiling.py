@@ -32,7 +32,7 @@ p.parent.mkdir(parents=True, exist_ok=True)
 
 if p.exists():
     try:
-        settings = json.loads(p.read_text())
+        settings = json.loads(p.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
         sys.exit(f"refusing to touch {p}: it is not valid JSON ({e}). Fix it first.")
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -55,7 +55,7 @@ for m in ("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"):
 if json.dumps(settings, sort_keys=True) == before:
     print("already applied; nothing changed")
 else:
-    p.write_text(json.dumps(settings, indent=2) + "\n")
+    p.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     print(f"applied to {p}")
 
 print(f"  availableModels        = {settings['availableModels']}")

@@ -58,7 +58,7 @@ class Doctor:
     def load_policy(self):
         p = self.root / "orchestration-policy.json"
         try:
-            pol = json.loads(p.read_text())
+            pol = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
             self.err(p.name, f"unreadable policy: {e}")
             return None
@@ -111,7 +111,7 @@ class Doctor:
             self.err(where, f"wave_batching.builder_stop_state '{w.get('builder_stop_state')}' is not an agent state")
         for doc, marker in (w.get("mentioned_in") or {}).items():
             f = self.root / doc
-            if not f.is_file() or marker.lower() not in f.read_text().lower():
+            if not f.is_file() or marker.lower() not in f.read_text(encoding="utf-8").lower():
                 self.err(where, f"{doc} must mention '{marker}' (wave_batching.mentioned_in)")
 
     def check_verification(self, pol, where):
@@ -152,13 +152,13 @@ class Doctor:
             self.err(where, "review_round_budget is retired (one review per candidate)")
         for doc, phrases in (v.get("required_phrases") or {}).items():
             f = self.root / doc
-            text = f.read_text().lower() if f.is_file() else ""
+            text = f.read_text(encoding="utf-8").lower() if f.is_file() else ""
             for ph in phrases:
                 if ph.lower() not in text:
                     self.err(doc, f"must state '{ph}' (verification.required_phrases)")
         for name, phrases in (v.get("agent_phrases") or {}).items():
             f = self.root / "agents" / f"{name}.md"
-            text = f.read_text().lower() if f.is_file() else ""
+            text = f.read_text(encoding="utf-8").lower() if f.is_file() else ""
             for ph in phrases:
                 if ph.lower() not in text:
                     self.err(f"agents/{name}.md", f"must state '{ph}' (verification.agent_phrases)")
@@ -172,7 +172,7 @@ class Doctor:
         files = self.managed_agents(pol)
         for f in files:
             rel = f.relative_to(self.root)
-            fm = frontmatter(f.read_text())
+            fm = frontmatter(f.read_text(encoding="utf-8"))
             if fm is None:
                 self.err(rel, "no frontmatter")
                 continue
@@ -210,7 +210,7 @@ class Doctor:
         rules = [(re.compile(r["pattern"], re.I), r.get("replacement", "")) for r in pol["retired_rules"]]
         for f in files:
             rel = f.relative_to(self.root)
-            for n, ln in enumerate(f.read_text().splitlines(), 1):
+            for n, ln in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
                 where = f"{rel}:{n}"
                 for rx, repl in rules:
                     if rx.search(ln):
@@ -244,7 +244,7 @@ class Doctor:
     @staticmethod
     def has_section(path, ref):
         """`§ 5` matches a heading numbered 5; `§ Words` matches a heading that starts with them."""
-        heads = [m.group(1) for m in map(HEADING.match, path.read_text().splitlines()) if m]
+        heads = [m.group(1) for m in map(HEADING.match, path.read_text(encoding="utf-8").splitlines()) if m]
         if ref.isdigit():
             return any(re.match(rf"{ref}\.(\s|$)", h) for h in heads)
         ref = ref.lower()
@@ -269,8 +269,8 @@ class Doctor:
                 continue
             if not mine.is_file():
                 continue  # check_agents already reports the missing personal agent
-            expected = frontmatter(mine.read_text()) or {}
-            actual = frontmatter(f.read_text()) or {}
+            expected = frontmatter(mine.read_text(encoding="utf-8")) or {}
+            actual = frontmatter(f.read_text(encoding="utf-8")) or {}
             for key in ("name", "model", "effort", "tools", "disallowedTools", "permissionMode"):
                 if actual.get(key) != expected.get(key):
                     self.err(f, f"routing mismatch: {key}")
@@ -289,11 +289,11 @@ class Doctor:
             return
         for f in sorted(pdir.glob("*.md")):
             mine = self.root / "agents" / f.name
-            theirs = f.read_text()
+            theirs = f.read_text(encoding="utf-8")
             if not mine.is_file():
                 self.notes.append(f"project-only agent {f} (not compared)")
                 continue
-            a, b = mine.read_text().rstrip().splitlines(), theirs.rstrip().splitlines()
+            a, b = mine.read_text(encoding="utf-8").rstrip().splitlines(), theirs.rstrip().splitlines()
             if a == b:
                 self.notes.append(f"in sync: {f.name}")
                 continue

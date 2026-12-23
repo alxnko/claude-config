@@ -12,6 +12,7 @@
 !/settings.portable.json
 !/orchestration-policy.json
 !/skills-manifest.txt
+!/tools-manifest.json
 !/agents/
 !/hooks/
 !/scripts/
@@ -20,4 +21,5 @@
 /skills/*
 !/skills/shipping-to-merge/
 !/skills/graphify/
+!/skills/babysit/
 __pycache__/

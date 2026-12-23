@@ -12,7 +12,8 @@ import importlib.util, json, os, re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-HOME = os.environ.get("HOME") or str(Path.home())
+# Forward slashes: a Windows backslash path spliced into JSON text is an invalid escape.
+HOME = (os.environ.get("HOME") or str(Path.home())).replace("\\", "/")
 LIVE = Path(HOME) / ".claude"
 
 # env keys that are secrets or point at services on THIS machine only
@@ -71,7 +72,7 @@ def applied_keys() -> tuple:
 
 
 def main() -> None:
-    s = json.loads((LIVE / "settings.json").read_text())
+    s = json.loads((LIVE / "settings.json").read_text(encoding="utf-8"))
     keep = applied_keys()
     s = {k: v for k, v in s.items() if k in keep}
     env = {k: v for k, v in s.get("env", {}).items() if not DROP_ENV.match(k)}
@@ -83,14 +84,14 @@ def main() -> None:
         s["hooks"] = filter_hooks(s["hooks"])
 
     tracked_path = REPO / "settings.portable.json"
-    tracked = json.loads(tracked_path.read_text()) if tracked_path.exists() else {}
+    tracked = json.loads(tracked_path.read_text(encoding="utf-8")) if tracked_path.exists() else {}
     if "autoMode" in tracked:
         s["autoMode"] = tracked["autoMode"]  # in place if live has the key, else appended
     else:
         s.pop("autoMode", None)
 
     text = portable_text(s, HOME)
-    tracked_path.write_text(text + "\n")
+    tracked_path.write_text(text + "\n", encoding="utf-8")
 
     lines = []
     skills = LIVE / "skills"
