@@ -4,6 +4,15 @@
 - Command output is condensed by the RTK hook. Treat it as complete and batch related commands. Use `rtk bypass <cmd>` when a result is empty, garbled or contradicts its exit code, and for diffs and logs you will rely on as evidence.
 - `/graphify` means: invoke the `graphify` skill first.
 
+# Minimal footprint (strict, owner 2026-12-25)
+
+Use the least disk, memory, CPU and time that still proves the work, on every machine.
+- One build/target directory per repository and machine, shared by its branches and worktrees; never a new one per branch.
+- Keep only: active worktrees, the current build and the one before it for rollback, and data the user needs. Delete the rest the same day, not at the end of the project.
+- Before finishing any task, remove what it created (worktrees, targets, trees, test data, harnesses, downloaded files, processes) and report what was freed.
+- Run the narrowest check that proves the change; one gate per final commit. A slow or oversized gate or build is a defect: measure it and fix it.
+- Do not start an agent, build or download whose result is not needed. Delete only what is regenerable or proven merged; never uncommitted or unpushed work.
+
 # Models and delegation
 
 - Subscription only: no API keys, no monthly API credit, never Fable. Every model runs at medium effort; escalate by model, not by effort.
